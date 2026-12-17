@@ -135,6 +135,12 @@ def validate_graph(graph: dict, oi: dict, input_root: str | None = None) -> list
                     )
                 continue
 
+            # a model list that's empty: the folder has no files at all, so ComfyUI would refuse the run
+            if spec and spec[0] == [] and isinstance(val, str) and val.lower().endswith((".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".sft")):
+                problems.append("Node %s (%s) input %s is %r, which is not an option ComfyUI currently lists."
+                                % (nid, ctype, key, val))
+                continue
+
             kind, extra = _dyn_keys(spec) if spec else (None, None)
             if kind == "dyncombo":
                 if key == base:

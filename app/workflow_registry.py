@@ -16,6 +16,8 @@ Cards (the mapping) and graphs are plain JSON files:
 from __future__ import annotations
 
 import copy, json, os, random, re, time, uuid
+import craft as CRAFT
+import plain as PLAIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_DIR = os.path.join(HERE, "workflows")
@@ -1472,29 +1474,47 @@ def h3_frames(prompt, n_images, seconds):
     return "\n".join(lines) + "\n\nsummary:\n" + (prompt or "").strip()
 
 
-def h3_wrap(text, trigger="", long_seconds=0):
+def h3_wrap(text, trigger="", long_seconds=0, said=None, plain=True, asked=None, opening=""):
     """Plain words -> MiniMax H3's field format (prompts that already use the fields pass through).
-    long_seconds: a long seamless video of that length. Its story is split into clips by the AIO's Seamless Planner
-    (on time marks like '5-10s:' / '[Shot 2] At 00:12' / '---', else evenly), so the whole story is kept: about 45
-    words per 5-second clip instead of one clip's 90."""
+    The whole text is kept, however long (it used to be cut at 90 words, which silently dropped what was typed last).
+    said: the user's own words (the sounds are read from them, not from the app's notes).
+    asked: the user's own words for the WHOLE video (music is only written when they ask for it there).
+    opening: the style and first framing a basic prompt left out.
+    long_seconds: a long seamless video; the AIO's Seamless Planner splits its story into clips."""
     t = (text or "").strip()
     if not t or re.search(r"integrated_multimodal_description|detailed_description|overall_soundscape", t):
         return t
-    t = _QUOTE_RX.sub(lambda m: "<d>[English] %s</d>" % m.group(1).strip(), t)
+    own = said if said is not None else t
+    if plain:
+        t = CRAFT.without_music(t)
+    src = t
+    if plain:          # words on a sign or a shirt stay in quotes; everything else in quotes is spoken
+        t = _QUOTE_RX.sub(lambda m: m.group(0) if CRAFT.is_written(src[:m.start()]) else "<d>[English] %s</d>" % m.group(1).strip(), t)
+        t = CRAFT.speakers(t)
+    else:
+        t = _QUOTE_RX.sub(lambda m: "<d>[English] %s</d>" % m.group(1).strip(), t)
     if not _CAMERA_RX.search(t):
         t = t.rstrip() + (" " if t.endswith((".", "!", "?", ">")) else ". ") + "The camera is steady with a slow, natural drift."
-    words = t.split()
-    try:
-        clips = max(1, int(-(-float(long_seconds or 0) // 5)))
-    except (TypeError, ValueError):
-        clips = 1
-    cap = max(90, 45 * clips) if long_seconds else 90
-    if len(words) > cap:
-        t = " ".join(words[:cap]).rstrip(",;:") + "."
+    if plain and opening and not re.match(r"\s*(?:subject|always)\s*:", t, re.I):
+        t = opening + " " + t[:1].upper() + t[1:]
     lead = (trigger + " ") if trigger and not _ANIMATED_RX.search(t) else ""
-    sound = "Voices and natural room tone, no voice-over." if "<d>" in t else "Natural ambient sound and room tone, no voice-over."
-    return ("integrated_multimodal_description: [Shot 1] %s%s\n\noverall_soundscape: %s\n\nnon_diegetic_music: N/A"
-            % (lead, t, sound))
+    heard = PLAIN.sounds(CRAFT.without_music(own)) if plain else []          # what the words imply: footsteps, waves, a cup ...
+    room = (", ".join(heard) + ", natural room tone") if heard else "natural room tone"
+    sound = ("Voices and " + room if "<d>" in t else "Natural ambient sound" + (", " if heard else " and ") + room.replace("natural room tone", "room tone" if not heard else "natural room tone")) + ", no voice-over."
+    if plain and "<d>" not in t and CRAFT.silent(own):
+        sound = "Near silence, with only faint room tone."
+    score = PLAIN.music(asked if asked is not None else own) if plain else ""
+    return ("integrated_multimodal_description: [Shot 1] %s%s\n\noverall_soundscape: %s\n\nnon_diegetic_music: %s"
+            % (lead, t, sound, score or "N/A"))
+
+
+def h3_frames_sound(text, said):
+    """Multi-frame prompts: the two sound fields of MiniMax's format, so no music is made up."""
+    if not text or "non_diegetic_music" in text:
+        return text
+    heard = PLAIN.sounds(CRAFT.without_music(said or ""))
+    return "%s\n\noverall_soundscape:\n%s.\n\nnon_diegetic_music:\n%s" % (
+        text, "Natural ambient sound" + (", " + ", ".join(heard) if heard else "") + ", natural room tone", PLAIN.music(said or "") or "N/A")
 
 
 PLANNER_CLIPS = (5, 7, 10, 15)          # the Seamless Planner's own clip lengths
@@ -1505,7 +1525,21 @@ def _sentences(t):
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", (t or "").strip()) if s.strip()]
 
 
-def long_clip_prompts(graph, story, total, clip, trigger=""):
+_NEW_PLACE = re.compile(r"\b(cut to|meanwhile|elsewhere|somewhere else|later|next (?:day|morning|evening|night)|that (?:night|evening)|"
+                        r"(?:new|different|another) (?:place|location|room|setting|scene|angle|shot)|now (?:at|in|on|inside|outside)|"
+                        r"arriv\w+|(?:at|in|on|inside|outside|into|onto|through) (?:a|an|the|her|his|their) (?:\w+ ){0,2}?(?:beach|kitchen|"
+                        r"bedroom|bathroom|street|city|park|forest|woods|car|bus|train|office|cafe|caf\u00e9|restaurant|bar|club|gym|garden|"
+                        r"pool|shop|store|school|house|home|room|hallway|roof|rooftop|balcony|field|desert|mountains?|lake|river|sea|"
+                        r"ocean|studio|stage|hotel|airport|station|church|castle|space|snow|rain|door|doorway))\b", re.I)
+_NEW_CLOTHES = re.compile(r"\b(wears?|wearing|dressed|puts? on|takes? off|changes? (?:into|clothes|outfit)|changed into|outfit|undress\w*|"
+                          r"dress|jacket|coat|shirt|suit|uniform|costume|hat|shoes|boots)\b", re.I)
+
+
+_ONGOING = re.compile(r"\b(?:danc|walk|run|jog|sing|play|driv|rid|swim|talk|chat|cook|read|typ|fish|cycl|skat|surf|ski|paint|draw|train|work|exercis|box|march|climb|hik|flow|crash|burn|row|sail|fly|float|knit|writ|eat|clean)(?:s|es|ing|ning|ping|ming|ting|ies)\b", re.I)
+_ONCE = re.compile(r"\b(?:then|until|stops?|finally|sits? down|stands? up|turns?|leaves?|arrives?|falls?|picks?|opens?|closes?|says?|shouts?|whispers?|asks?|into|out of|away|off|past)\b", re.I)
+
+
+def long_clip_prompts(graph, story, total, clip, trigger="", said=None, auto=True, opening=""):
     """A long MiniMax video made clip by clip with the AIO's own Long Video node instead of the Seamless Planner:
     any clip length (1-13 s, e.g. 3 s clips so 720p fits on 8 GB) and each clip gets exactly its own part of the
     story ("0-5s: ... 5-10s: ..." from the user's shots or the enhancer). Clip 1 is the AIO's own prompt and length;
@@ -1529,6 +1563,12 @@ def long_clip_prompts(graph, story, total, clip, trigger=""):
     if sm:
         subject = sm.group(1).strip().rstrip(" .")
         body = body[sm.end():].strip()
+    # "Always: ..." (text before Scene 1): who, where and the look, repeated in every clip
+    always = ""
+    am = re.search(r"\balways\s*:\s*(.+?)(?=\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s)", body, re.I | re.S)
+    if am:
+        always = (body[:am.start()].strip() + " " + am.group(1).strip()).strip().rstrip(" .")
+        body = body[am.end():].strip()
     marks = list(_BEAT_RX.finditer(body))
     groups = [[] for _ in range(count)]
     if marks:
@@ -1545,11 +1585,17 @@ def long_clip_prompts(graph, story, total, clip, trigger=""):
         sents = _sentences(body)
         for i, s in enumerate(sents):
             groups[min(count - 1, int(i * count / max(1, len(sents))))].append(s)
+    # one thing that goes on ("she dances") for several clips: it goes on, instead of standing still after clip 1
+    going = ""
+    if auto:
+        told = [g for g in groups if g]
+        if len(told) == 1 and len(told[0]) == 1 and _ONGOING.search(told[0][0]) and not _ONCE.search(told[0][0]):
+            going = "The same action carries on without stopping, with natural variation: " + told[0][0].rstrip(" .") + "."
     prompts, plain = [], []
     for k in range(count):
         text = " ".join(groups[k]).strip()
         if not text:
-            text = "The same moment continues naturally, with small natural movement and the same camera."
+            text = going or "The same moment continues naturally, with small natural movement and the same camera."
         plain.append(text)
         if k > 0:
             # each extension starts from the LAST FRAME of the one before (the AIO carries those frames over): say
@@ -1558,16 +1604,22 @@ def long_clip_prompts(graph, story, total, clip, trigger=""):
             end_state = prev[-1].rstrip(".") if prev else ""
             if not re.search(r"\b(?:is|are|stands?|sits?|lies?)\s+now\b|\bnow\s+(?:is|are|stands?|sits?|lies?)\b", end_state, re.I):
                 end_state = ""        # an action, not a still end state: quoting it would make the clip do it again
-            lead = ("It continues straight on from the last frame of the previous clip%s, in exactly the same place "
+            # a scene that names a new place or new clothes decides those itself: only what it leaves alone is held
+            lead = ("It continues from the previous clip. " if _NEW_PLACE.search(text) else
+                    "It continues straight on from the last frame of the previous clip%s, in exactly the same place "
                     "with the same background, light, framing and camera distance. " % (
                         (" (" + end_state[:1].lower() + end_state[1:] + ")") if end_state else ""))
             # tested 2026-11-16: without this the last clip went back to the shot before ("leans in to the flowers")
-            who = ("It is exactly the same person as at the start, unchanged: %s. " % subject) if subject else \
+            who = "It is the same person as at the start, with the same face and hair. " if _NEW_CLOTHES.search(text) else \
+                  ("It is exactly the same person as at the start, unchanged: %s. " % subject) if subject else \
                   "It is exactly the same person as at the start, with the same face, hair, clothes and shoes. "
-            text = lead + who + text.rstrip(" .") + ". Nothing from earlier in the video is repeated; the moment holds until the clip ends."
+            text = lead + who + text.rstrip(" .") + (". It keeps going until the clip ends." if going and going.rstrip(" .") in text else
+                                                           ". Nothing from earlier in the video is repeated; the moment holds until the clip ends.")
         elif subject:
             text = "The person: %s. %s" % (subject, text)
-        prompts.append(h3_wrap(text, trigger, 0))
+        if always:
+            text = "%s. %s" % (always, text)
+        prompts.append(h3_wrap(text, trigger, 0, plain=auto, asked=said, opening=opening))
     ins = graph[aio]["inputs"]
     ins["prompt"] = prompts[0]
     ins["duration_seconds"] = per
@@ -1584,7 +1636,8 @@ def long_clip_prompts(graph, story, total, clip, trigger=""):
         li["seconds_per_clip"] = 1.0
         li["clip_1_prompt"] = prompts[0]
     plan = "\n".join("Shot %d (%g-%gs): %s" % (k + 1, k * per, (k + 1) * per, t) for k, t in enumerate(plain))
-    return {"desc": "%d clips of %g s" % (count, per), "plan": plan, "prompts": prompts, "per": per, "count": count}
+    return {"desc": "%d clips of %g s" % (count, per), "plan": plan, "prompts": prompts, "per": per, "count": count,
+            "texts": plain, "always": always, "subject": subject}
 
 
 # ---------------------------------------------------------------- long video from a picture, by reference
@@ -1611,6 +1664,10 @@ def ref_extend_split(graph, lcp, picture):
 
 
 def _with_ref_line(prompt):
+    if "with the same face and hair. " in prompt:          # this scene changes their clothes
+        line = "The person is exactly the one in <Picture 1>: the same face, hair and body. "
+        a = "integrated_multimodal_description: [Shot 1] "
+        return prompt.replace(a, a + line, 1) if a in prompt else line + prompt
     anchor = "integrated_multimodal_description: [Shot 1] "
     i = prompt.find(anchor)
     if i >= 0:
@@ -1643,7 +1700,7 @@ def ref_extend_graph(spec, video_rel, save_prefix=None, lock_camera=True):
     prompts = [_with_ref_line(p) for p in spec["prompts"]]
     if lock_camera:
         anchor = "integrated_multimodal_description: [Shot 1] "
-        prompts = [(p.replace(anchor, anchor + CAMERA_LOCK_LINE, 1) if anchor in p else CAMERA_LOCK_LINE + p) for p in prompts]
+        prompts = [p if "It continues from the previous clip. " in p else (p.replace(anchor, anchor + CAMERA_LOCK_LINE, 1) if anchor in p else CAMERA_LOCK_LINE + p) for p in prompts]
     per = spec["per"]
     ins = g[aio]["inputs"]
     ins["mode"] = "Extend Video"
@@ -1972,8 +2029,11 @@ def workflow_knobs(card, graph, oi):
     """Every adjustable value in this workflow, for Manual mode. The app's own controls (prompt, seed, steps,
     size, models ...) are left out so nothing is set in two places."""
     covered = set()
-    for lst in (card.get("slots") or {}).values():
-        for sl in (lst if isinstance(lst, list) else []):
+    for name, lst in (card.get("slots") or {}).items():
+        if name == "denoise":
+            continue                    # the app has no control of its own for it: yours to set here
+        # a size / aspect label is a single slot, not a list: without it the same value could be set in two places
+        for sl in (lst if isinstance(lst, list) else [lst]):
             if isinstance(sl, dict) and sl.get("node") is not None and sl.get("input"):
                 covered.add((str(sl["node"]), sl["input"]))
     out = []
@@ -2655,6 +2715,28 @@ def _combo_choices(oi, cls, name):
 _MODEL_EXT = re.compile(r"\.(safetensors|ckpt|pt|pth|bin|gguf|sft|onnx)$", re.I)
 
 
+def best_installed(wanted, choices, graph=None, edit=False):
+    """(file, how) to use for a model that isn't on this PC, or (None, "") when nothing of its family is installed.
+    The one lookup for both the model dropdowns and the run itself. edit: Krea 2 edits avoid Kroma, which returns the
+    picture unchanged or adds a second person."""
+    hit, how = match_model_file(wanted, choices)
+    if hit:
+        return hit, how
+    fam = _family_words(wanted, graph)
+    # FLUX 3 and FLUX 2 share the words "flux" and "klein", but one can't stand in for the other
+    flux3 = lambda n: bool(re.search(r"flux[\s._-]?3", str(n).lower()))
+    choices = [c for c in choices or [] if flux3(c) == flux3(wanted)] if fam & {"flux", "klein"} else choices
+    same = [c for c in choices or [] if any(f in str(c).lower() for f in fam)]
+    if "krea" in fam:      # Kroma is a Krea 2 model too (its folder says so only on this PC)
+        same += [c for c in choices or [] if "kroma" in str(c).lower() and c not in same]
+    if edit:
+        same = [c for c in same if "kroma" not in str(c).lower()] or same
+    if not fam or not same:
+        return None, ""
+    words = set(re.split(r"[^a-z0-9]+", _base(wanted).lower()))
+    return max(same, key=lambda c: len(words & set(re.split(r"[^a-z0-9]+", _base(c).lower())))), "same family"
+
+
 def use_installed_models(graph, oi):
     """Never stop a run because a model file isn't on this PC: use the closest model you have (same file elsewhere,
     your version of it, a near name), else the first one you have of that kind. A missing LoRA is switched off
@@ -2703,15 +2785,13 @@ def use_installed_models(graph, oi):
                 fam = _family_words(v, graph)
                 pick = choices[0]
                 if fam:
-                    same = [c for c in choices if any(f in c.lower() for f in fam)]
-                    if not same:
+                    pick = best_installed(v, choices, graph, edit=is_edit_graph(graph))[0]
+                    if not pick:
                         notes.append("%s isn't on this PC, and you have no other %s model, so this can't run yet. "
-                                     "Download it (or pick one in Settings › Models)." % (_base(v), "/".join(sorted(fam))))
+                                     "Download it (or pick one under Engine › Models)." % (_base(v), "/".join(sorted(fam))))
                         continue            # leave it: the check before running then says exactly which file
-                    words = set(re.split(r"[^a-z0-9]+", _base(v).lower()))
-                    pick = max(same, key=lambda c: len(words & set(re.split(r"[^a-z0-9]+", _base(c).lower()))))
                 ins[name] = pick
-                notes.append("%s isn't on this PC, so your %s was used instead. Pick a different one in Settings › "
+                notes.append("%s isn't on this PC, so your %s was used instead. Pick a different one under Engine › "
                              "Models, or download the original." % (_base(v), _base(pick)))
     return notes
 
@@ -2737,7 +2817,7 @@ def _family_words(missing, graph):
 
 
 def _base(name):
-    return re.split(r"[\/]", str(name))[-1]
+    return re.split(r"[\\/]", str(name))[-1]
 
 
 # ------------------------------------------------------------------ "Do not change / remove / replace ..." -> NAG
@@ -2790,6 +2870,11 @@ _KREA_PATCH = ("Krea2EditModelPatchV2", "Krea2EditModelPatch")
 _NAG_NODE = "Krea2EditNormalizedAttentionGuidance"
 _NAG_KEEP = ("source_latent_b", "ref_boost", "ref_boost_a", "fit_mode", "ref_boost_mask", "vae",
              "source_image", "source_image_b", "target_latent")
+
+
+def is_edit_graph(graph):
+    """A graph that works from a picture you add (any edit, Inpaint, style): Kroma isn't used in its place."""
+    return any(str(n.get("class_type")).startswith("LoadImage") for n in (graph or {}).values())
 
 
 def is_krea_edit(graph):

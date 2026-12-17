@@ -218,8 +218,8 @@
     S("#seed-pill", "Seed", "Random gives a new picture every time.",
       "Lock the seed when you like a result and want to change only one thing (a word, the size, a LoRA strength): everything else stays the same, so you see exactly what your change did."),
     S("#help-pill", "Quick help", "Tips for the controls you can see right now."),
-    S("#settings-gear", "Settings", "Less common settings.",
-      "Steps, sampler, models, ComfyUI start options, Auto understanding on/off. The defaults are tuned for each engine; you rarely need to change them."),
+    S("#settings-gear", "Settings", "Steps and the less common settings.",
+      "Steps, sampler, Auto understanding on/off, extra instructions, ComfyUI memory and app updates. The engine and its models are under the engine name. The defaults are tuned for each engine; you rarely need to change them."),
   ];
   const VIDEO = [
     S("#vsize-pill", "Video size", "Shape and resolution of the video.", "720p is a good start on an 8 GB graphics card. Higher takes much longer."),
@@ -390,7 +390,7 @@
             S("#images, .slots", "Picture 1", "Your picture is now Picture 1: the one that gets changed.",
               "Add more pictures as references (Picture 2, 3 ...). Example: Picture 1 is you, Picture 2 is a jacket: “put the jacket from Picture 2 on her”."),
             S("#kind-pill", "Edit or Reference", "Edit changes Picture 1. Reference makes a new scene using your pictures as a guide.",
-              "Edit: “make it sunset” keeps everything else. Reference: “the woman from Picture 1 walking on a beach” builds a new picture with the same person. Auto understanding (inside this pill) adds notes so faces and outfits stay the same; leave it on."),
+              "Edit: “make it sunset” keeps everything else. Reference: “the woman from Picture 1 walking on a beach” builds a new picture with the same person. Auto understanding (in Settings) adds notes so faces and outfits stay the same; leave it on."),
             S("#roles-pill", "Roles", "What each picture is for: person, outfit, background, style ...",
               "Auto works most of this out from your words. Set it yourself when a reference is used the wrong way (for example the background picture's person ends up in the result)."),
             S("#camera-open", "Camera in Edit", "Re-shoot your photo from another angle.", cameraMore()),

@@ -1,0 +1,257 @@
+{
+ "id": "ideogram46_edit",
+ "name": "Ideogram 4.6 · Image edit",
+ "family": "Ideogram",
+ "task": "edit",
+ "media": "image",
+ "builtin": true,
+ "description": "Edits Picture 1 from one sentence, or only the area you paint. What didn't change is put back from your picture. Pictures 2-4 are references.",
+ "source": "ComfyUI official template",
+ "picture_min": 1,
+ "picture_max": 4,
+ "profile": "ideogram46",
+ "supports_loras": true,
+ "lora_hint": [],
+ "sampling_note": "Ideogram 4.6: 12 steps, euler, its own scheduler. Best at 1-2 MP.",
+ "prompt_style": "plain",
+ "slots": {
+  "prompt": [
+   {
+    "node": "prompt",
+    "input": "value",
+    "label": "Prompt"
+   }
+  ],
+  "seed": [
+   {
+    "node": "noise",
+    "input": "noise_seed",
+    "label": "Seed"
+   },
+   {
+    "node": "magic",
+    "input": "seed",
+    "label": "Seed"
+   }
+  ],
+  "steps": [
+   {
+    "node": "sigmas",
+    "input": "steps",
+    "label": "Steps"
+   }
+  ],
+  "sampler": [
+   {
+    "node": "sampler",
+    "input": "sampler_name",
+    "label": "Sampler"
+   }
+  ],
+  "width": [
+   {
+    "node": "lat",
+    "input": "width",
+    "label": "Width"
+   },
+   {
+    "node": "sigmas",
+    "input": "width",
+    "label": "Width"
+   },
+   {
+    "node": "magic",
+    "input": "width",
+    "label": "Width"
+   },
+   {
+    "node": "fit1",
+    "input": "width",
+    "label": "Width"
+   }
+  ],
+  "height": [
+   {
+    "node": "lat",
+    "input": "height",
+    "label": "Height"
+   },
+   {
+    "node": "sigmas",
+    "input": "height",
+    "label": "Height"
+   },
+   {
+    "node": "magic",
+    "input": "height",
+    "label": "Height"
+   },
+   {
+    "node": "fit1",
+    "input": "height",
+    "label": "Height"
+   }
+  ],
+  "models": [
+   {
+    "node": "unet",
+    "input": "unet_name",
+    "label": "Image model",
+    "kind": "model",
+    "class_type": "UNETLoader",
+    "value": "ideogram46_dev_int8_convrot.safetensors",
+    "title": "Image model"
+   },
+   {
+    "node": "clip",
+    "input": "clip_name",
+    "label": "Text encoder",
+    "kind": "text encoder",
+    "class_type": "CLIPLoader",
+    "value": "qwen3vl_8b_int8_convrot.safetensors",
+    "title": "Text encoder"
+   },
+   {
+    "node": "vae",
+    "input": "vae_name",
+    "label": "VAE",
+    "kind": "vae",
+    "class_type": "VAELoader",
+    "value": "ideogram46_vae_bf16.safetensors",
+    "title": "VAE"
+   }
+  ],
+  "writer": [
+   {
+    "node": "use_magic",
+    "input": "switch",
+    "label": "Magic Prompt"
+   }
+  ],
+  "images": [
+   {
+    "node": "img1",
+    "input": "image",
+    "label": "Picture 1"
+   },
+   {
+    "node": "img2",
+    "input": "image",
+    "label": "Picture 2",
+    "if_missing": {
+     "delete": [
+      "fit2",
+      "fit3",
+      "fit4",
+      "img2",
+      "img3",
+      "img4"
+     ],
+     "rewire": [],
+     "unset": [
+      [
+       "magic",
+       "images.image2"
+      ],
+      [
+       "magic",
+       "images.image3"
+      ],
+      [
+       "magic",
+       "images.image4"
+      ],
+      [
+       "ref",
+       "images.image1"
+      ],
+      [
+       "ref",
+       "images.image2"
+      ],
+      [
+       "ref",
+       "images.image3"
+      ]
+     ]
+    }
+   },
+   {
+    "node": "img3",
+    "input": "image",
+    "label": "Picture 3",
+    "if_missing": {
+     "delete": [
+      "fit3",
+      "fit4",
+      "img3",
+      "img4"
+     ],
+     "rewire": [],
+     "unset": [
+      [
+       "magic",
+       "images.image3"
+      ],
+      [
+       "magic",
+       "images.image4"
+      ],
+      [
+       "ref",
+       "images.image2"
+      ],
+      [
+       "ref",
+       "images.image3"
+      ]
+     ]
+    }
+   },
+   {
+    "node": "img4",
+    "input": "image",
+    "label": "Picture 4",
+    "if_missing": {
+     "delete": [
+      "fit4",
+      "img4"
+     ],
+     "rewire": [],
+     "unset": [
+      [
+       "magic",
+       "images.image4"
+      ],
+      [
+       "ref",
+       "images.image3"
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ "outputs": [
+  {
+   "node": "save",
+   "kind": "image",
+   "class_type": "SaveImage"
+  }
+ ],
+ "defaults": {
+  "seed": 0,
+  "steps": 12,
+  "sampler": "euler",
+  "width": 1024,
+  "height": 1024
+ },
+ "needs": {},
+ "mp_max": 2,
+ "size_multiple": 32,
+ "fit_picture1": [
+  "fit1"
+ ],
+ "mark_area": false,
+ "tune": "auto"
+}

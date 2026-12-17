@@ -553,10 +553,10 @@ def clause_for(tag, attrs=None) -> str:
 
 
 def keep_subject_fragment(tag, attrs=None) -> str:
-    """Short 'keep the subject in <Picture N> â€” ...' for background-replace etc."""
+    """Short 'keep the subject in <Picture N> — ...' for background-replace etc."""
     tag = tag or "<Picture 1>"
     if not isinstance(attrs, dict) or not attrs.get("ok"):
-        return "Keep the subject in %s â€” exact appearance as shown, including face, identity, body and pose" % tag
+        return "Keep the subject in %s — exact appearance as shown, including face, identity, body and pose" % tag
     people = 0
     try:
         people = int(attrs.get("people_count") or 0)
@@ -569,7 +569,7 @@ def keep_subject_fragment(tag, attrs=None) -> str:
     if attrs.get("has_clothing"):
         bits.append("clothing")
     bits.append("pose")
-    return "Keep the %s in %s â€” %s" % (who, tag, _join(bits))
+    return "Keep the %s in %s — %s" % (who, tag, _join(bits))
 
 
 def character_outfit_sentence(appearances) -> str:

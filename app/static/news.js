@@ -36,7 +36,6 @@
       document.querySelectorAll(".views button").forEach((b) => b.classList.toggle("is-on", b.dataset.view === "news"));
       window.scrollTo(0, 0);
       render();
-      closePop();
     }
     return r;
   };
@@ -141,6 +140,8 @@
         const n = (typeof state !== "undefined" && state.images) ? state.images.length : 0;
         if (n < 2 && typeof toast === "function") toast(n ? "Now add the new person with + (Picture 2)" : "Add your photo with +, then the new person", 3500);
       }, 250);
+    } else if (a.startsWith("engine:")) {
+      openEngine(a.slice(7));
     } else if (a === "downloads") {
       if (window.openDownloads) window.openDownloads();
     } else if (a === "enhance") {
@@ -174,33 +175,92 @@
     root.querySelectorAll("[data-try]").forEach((b) => {
       if (b._nw) return;
       b._nw = true;
-      b.addEventListener("click", () => { if (b.dataset.id) seenAdd([b.dataset.id]); closePop(); go(b.dataset.try); });
+      b.addEventListener("click", () => { if (b.dataset.id) seenAdd([b.dataset.id]); go(b.dataset.try); });
     });
   }
 
-  /* ---------- the "New" pop-up (one at a time, newest unseen) ---------- */
-  let pop = null;
-  function closePop() { if (pop) { pop.remove(); pop = null; } }
-  function showPop() {
-    const it = unseen()[0];
-    if (!it || pop || document.body.classList.contains("view-news")) return;
-    if (document.querySelector(".tour-root:not(.hidden)")) { setTimeout(showPop, 8000); return; }   // never over the tour
-    pop = document.createElement("div");
-    pop.className = "nw-pop";
-    pop.setAttribute("role", "status");
-    pop.innerHTML = '<button type="button" class="icon-btn sm nw-pop-x" aria-label="Close">✕</button>'
-      + '<span class="nw-kind nw-' + esc(it.kind) + '">' + esc(KIND[it.kind] || "New") + "</span>"
-      + "<b>" + esc(it.title) + "</b><p>" + esc(it.summary) + "</p>"
-      + '<div class="nw-actions">' + (it.try ? '<button type="button" class="chip-btn primary" data-try="' + esc(it.try) + '" data-id="' + esc(it.id) + '">' + esc(it.try_label || "Try it") + "</button>" : "")
-      + '<button type="button" class="chip-btn" data-more="1">How it works</button></div>';
-    document.body.appendChild(pop);
-    pop.querySelector(".nw-pop-x").addEventListener("click", () => { seenAdd([it.id]); closePop(); syncDot(); setTimeout(showPop, 1500); });
-    pop.querySelector("[data-more]").addEventListener("click", () => {
-      closePop(); setView("news");
-      setTimeout(() => { const t = $("nw-" + it.id); if (t) t.scrollIntoView({ behavior: "smooth", block: "center" }); }, 250);
-    });
-    bindTry(pop);
+  /* ---------- "Try something new": cards above your pictures (news.json: spotlight) ----------
+     Ready on this PC = "Try it" opens it, ready to type. Not here yet = "Get it" with the size; one press downloads
+     what's missing and the card shows how far it is. */
+  const hiddenGet = () => { try { return JSON.parse(localStorage.getItem("cs.try.hidden") || "[]"); } catch (e) { return []; } };
+  const hiddenAdd = (ids) => { try { localStorage.setItem("cs.try.hidden", JSON.stringify([...new Set(hiddenGet().concat(ids))])); } catch (e) {} };
+  const size = (v) => v >= 1 ? v.toFixed(v < 10 ? 1 : 0) + " GB" : Math.max(1, Math.round(v * 1000)) + " MB";
+  let tryTimer = 0;
+  const plans = {};                // what's still to download, per workflow
+
+  async function openEngine(id, ask) {
+    let w = null;
+    try { w = ((await (await fetch("/api/workflows")).json()).items || []).find((x) => x.id === id); } catch (e) {}
+    if (!w) { setView("workflows"); return; }
+    LS.set("cs.wf." + w.task, id);
+    setView("create");
+    if (w.media === "video") { window.setMedia("video"); window.setVideoMode(w.task); }
+    else { if (state.media !== "image") window.setMedia("image"); setMode(w.task === "edit" ? "edit" : "t2i"); }
+    const p = $("prompt");
+    if (p && ask && !p.value.trim()) { p.value = ask; p.dispatchEvent(new Event("input", { bubbles: true })); }
+    if (p) p.focus();
+    if (typeof toast === "function") toast(w.task === "edit" && !state.images.length ? "Add a picture with +, then say what to change" : "Ready: type and send", 3500);
   }
 
-  loadNews().then(() => { syncDot(); setTimeout(showPop, 4000); });
+  async function paintTry() {
+    clearTimeout(tryTimer);
+    const strip = $("try-strip"), row = $("try-row");
+    if (!strip || !row) return;
+    await loadNews();
+    const gone = hiddenGet(), items = (NEWS.spotlight || []).filter((i) => !gone.includes(i.id));
+    let list = [], setup = null, dl = null;
+    if (items.length) {
+      try { list = (await (await fetch("/api/workflows")).json()).items || []; } catch (e) {}
+      try { setup = await (await fetch("/api/setup/status", { cache: "no-store" })).json(); } catch (e) {}
+      try { dl = await (await fetch("/api/install/progress", { cache: "no-store" })).json(); } catch (e) {}
+    }
+    const shown = items.map((i) => ({ i, w: list.find((x) => x.id === i.workflow) })).filter((x) => x.w && x.w.fit !== "no");
+    strip.classList.toggle("hidden", !shown.length);
+    let busy = false;
+    for (const x of shown) {
+      const missing = (x.w.missing_main || []).length || (x.w.missing_custom || []).length;
+      const running = setup && setup.state === "running" && setup.id === x.w.id;
+      if (running) {
+        const a = dl && dl.active;
+        x.label = a && a.total ? "Downloading " + Math.floor(100 * (a.got || 0) / a.total) + "%" + ((dl.queue || []).length ? " · " + dl.queue.length + " more" : "") : "Setting up…";
+        x.act = "downloads"; busy = true;
+      } else if (missing) {
+        if (!plans[x.w.id]) { try { plans[x.w.id] = ((await (await fetch("/api/install/plan?id=" + encodeURIComponent(x.w.id))).json()).items || [])[0]; } catch (e) {} }
+        const pl = plans[x.w.id], gb = ((pl && pl.files) || []).filter((f) => !f.present).reduce((n, f) => n + (f.size_gb || 0), 0);
+        x.label = "Get it" + (gb ? " · " + size(gb) : ""); x.act = "get";
+        x.note = setup && setup.id === x.w.id && (setup.state === "needs" || setup.state === "error") ? setup.message : "";
+      } else { x.label = "Try it"; x.act = "open"; }
+    }
+    row.innerHTML = shown.map((x) => '<article class="try-card" data-id="' + esc(x.i.id) + '">'
+      + '<button type="button" class="try-x" aria-label="Hide ' + esc(x.i.title) + '">✕</button>'
+      + '<span class="try-name">' + esc(String(x.w.name || "").split(" · ")[0]) + "</span>"
+      + "<h3>" + esc(x.i.title) + "</h3><p>" + esc(x.i.line) + "</p>"
+      + (x.note ? '<p class="try-note">' + esc(x.note) + "</p>" : "")
+      + '<button type="button" class="chip-btn try-go' + (x.act === "open" ? " primary" : "") + '">' + esc(x.label) + "</button></article>").join("");
+    shown.forEach((x, n) => {
+      const c = row.children[n];
+      c.querySelector(".try-x").addEventListener("click", () => { hiddenAdd([x.i.id]); paintTry(); });
+      c.querySelector(".try-go").addEventListener("click", async (ev) => {
+        if (x.act === "open") return openEngine(x.w.id, x.i.ask);
+        if (x.act === "downloads") return go("downloads");
+        ev.currentTarget.disabled = true;
+        try {
+          const r = await fetch("/api/setup/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: x.w.id }) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || "Couldn't start the download.");
+          delete plans[x.w.id];
+          if (window.__pollDownloads) setTimeout(window.__pollDownloads, 800);
+          if (typeof toast === "function") toast("Downloading what it needs. You can keep using the app.", 3500);
+        } catch (e) { if (typeof showError === "function") showError(e.message); }
+        setTimeout(paintTry, 700);
+      });
+    });
+    if (busy) tryTimer = setTimeout(paintTry, 3000);
+  }
+  if ($("try-hide")) $("try-hide").addEventListener("click", () => { hiddenAdd(((NEWS && NEWS.spotlight) || []).map((i) => i.id)); paintTry(); });
+  window.__paintTry = paintTry;
+  window.addEventListener("comfy:up", () => setTimeout(paintTry, 1500));      // ComfyUI just started: now it can tell what's here
+  paintTry();
+
+  loadNews().then(syncDot);      // the dot on the News tab says there is something new; nothing covers your pictures
 })();

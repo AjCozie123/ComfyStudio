@@ -107,6 +107,13 @@ for card in cards:
             results.append((False, "%s (%s)" % (card.get("name", wid), wid), "no .mp4 in the input folder to test with"))
             continue
         base["videos"] = vids
+    if wid == S.CSW.CARD_ID:          # the app sends swaps down their own route (submit_char_swap), so build it the same way
+        g, _p = S.CSW.build_graph(S._swap_base(), pics[0], pics[1:2], {"1": "a1"}, S.CSW.clean_settings({}, False), 1)
+        WF.fix_moved_files(g, oi)
+        WF.use_installed_models(g, oi)
+        probs = validate_graph(g, oi, S.INPUT)
+        results.append((not probs, "%s (%s)" % (card.get("name", wid), wid), "; ".join(probs[:3])))
+        continue
     if card.get("edit_kind") == "anypaint" or card.get("native_mask"):
         import base64, io as _io
         from PIL import ImageDraw

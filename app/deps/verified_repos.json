@@ -1,5 +1,5 @@
 {
- "note": "Official Hugging Face repos for model files the built-in engines use that ComfyUI's templates don't link. Only files matching 'pattern' are added, with their real names from the repo's file list. 'subdir' = the folder inside the repo (Kijai's ComfyUI repackage of LTX 2.3 keeps its split VAEs there).",
+ "note": "Official Hugging Face repos for model files the built-in engines use that ComfyUI's templates don't link. Only files matching 'pattern' are added, with their real names from the repo's file list. 'subdir' = the folder inside the repo (Kijai's ComfyUI repackage of LTX 2.3 keeps its split VAEs there). 'named' = files an engine uses under its own short name, with the official file they are.",
  "repos": [
   {
    "repo": "conradlocke/krea2-identity-edit",
@@ -27,6 +27,33 @@
    "subdir": "text_encoders",
    "directory": "text_encoders",
    "pattern": "^ltx-2\\.3_text_projection_bf16\\.safetensors$"
+  }
+ ],
+ "named": [
+  {
+   "name": "ideogram_4.6_int8_convrot.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+   "directory": "diffusion_models"
+  },
+  {
+   "name": "ideogram46_dev_int8_convrot.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+   "directory": "diffusion_models"
+  },
+  {
+   "name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "directory": "loras"
+  },
+  {
+   "name": "ideogram46_magic_prompt_bf16.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "directory": "loras"
+  },
+  {
+   "name": "ideogram46_vae_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+   "directory": "vae"
   }
  ]
 }

@@ -146,6 +146,11 @@ class MiniMaxH3AIOSpeed(io.ComfyNode):
                                tooltip="Sigma shift for the picture. 12 = Aitrepreneur's / the turbo LoRAs'; H3 Eros Max beta6 wants 10."),
                 io.Float.Input("shift_audio", default=3.0, min=0.5, max=10.0, step=0.5, optional=True,
                                tooltip="Sigma shift for the sound (3 for every H3 build seen so far)."),
+                io.Combo.Input("later_clips_lora", options=["None"] + _files("loras"), default="None", optional=True,
+                               tooltip="Long modes and Extend Video: a LoRA only for clips that continue another clip "
+                                       "(H3 Anti-Burn keeps faces from getting harsher clip by clip). Never on clip 1."),
+                io.Float.Input("later_clips_lora_strength", default=0.5, min=0.0, max=2.0, step=0.05, optional=True,
+                               tooltip="0.5 is the Anti-Burn maker's start with the lightx2v 8-step turbo."),
             ],
             outputs=[SPEED_T.Output(display_name="settings")])
 

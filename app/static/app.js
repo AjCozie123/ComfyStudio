@@ -27,6 +27,7 @@ const state = {
   _sizeInfo: null,
   peMode: "fast",
   autoAssist: true,
+  consistency: true,
   refMode: false,
   roles: [],
   camera: {},
@@ -47,7 +48,7 @@ const state = {
 // Edit sizes (Match Picture 1 / Original / MP) and Reference mode are per-job choices and are NOT remembered: an edit
 // must start at Picture 1's own size, or the model redraws the whole picture (a 0.5 MP photo made 8 MP = all new pixels).
 const REMEMBER_STATE = ["mode", "quality", "aspect", "customMp", "customAspect", "mp", "peMode", "peTokens",
-  "autoAssist", "camera"];
+  "autoAssist", "camera", "moreDetail", "consistency"];
 (function () {
   try {
     const s = JSON.parse(localStorage.getItem("cs.remember") || "null");
@@ -291,6 +292,7 @@ async function refreshOutputSize() {
     params.set("width", String(img.width));
     params.set("height", String(img.height));
   }
+  if (window.__moreDetail && window.__moreDetail()) params.set("more_detail", "1");      // the server knows the size it ends at
   const req = ++_sizeReq;
   try {
     const info = await api("/api/size?" + params.toString());
@@ -347,6 +349,7 @@ async function refreshOutputSize() {
 function renderResTrigger() {
   if ($("res-trigger-label")) $("res-trigger-label").textContent = triggerTitle();
   if ($("res-trigger-icon")) $("res-trigger-icon").innerHTML = triggerIconHtml();
+  $("res-trigger").classList.toggle("needs-pic", picture1NeedsInput());
   const info = state._sizeInfo;
   if ($("res-trigger-meta") && info && info.width) {
     $("res-trigger-meta").textContent = formatDims(info.width, info.height, info.mp);
@@ -588,8 +591,6 @@ function setMode(mode) {
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
   $("images").classList.toggle("hidden", mode !== "edit");
-  if ($("assist-toggle-wrap")) $("assist-toggle-wrap").classList.toggle("hidden", mode !== "edit");
-  if ($("assist-hint")) $("assist-hint").classList.toggle("hidden", mode !== "edit");
   $("prompt-hint").classList.toggle("hidden", mode !== "edit");
   $("prompt").placeholder = mode === "edit"
     ? (state.refMode
@@ -1083,6 +1084,18 @@ function showError(msg) {
   setView("create");
 }
 
+// "Add a main image first." and the like go as soon as you type, switch or add something; real failures stay until closed
+function clearHint() {
+  const e = $("error");
+  if (!e || e.classList.contains("hidden") || !/^(Add|Enter|Pick|Choose) /.test(e.textContent)) return;
+  e.classList.add("hidden");
+  $("stage").classList.add("hidden");
+  document.body.classList.remove("has-result");
+}
+document.addEventListener("input", clearHint);
+document.addEventListener("change", clearHint);
+document.addEventListener("click", (ev) => { if (ev.target.closest && ev.target.closest("button") && !ev.target.closest("#generate")) clearHint(); }, true);
+
 function showProgress(job) {
   $("stage").classList.remove("hidden", "is-empty");
   $("progress-wrap").classList.remove("hidden");
@@ -1166,9 +1179,12 @@ async function generate() {
     pe: $("pe").checked,      /* new pictures and edits (the server skips it for inpaint) */
     pe_mode: state.peMode || "fast",
     pe_tokens: state.peTokens || null,
-    keep_clothing: !$("keep-clothing") || $("keep-clothing").checked,
-    keep_quality: !$("keep-quality") || $("keep-quality").checked,
+    keep_clothing: helperOn("keep-clothing"),
+    keep_quality: helperOn("keep-quality"),
+    only_named: helperOn("only-named"),
+    keep_face: helperOn("krea-keepface"),
     tune_mode: tuneMode(),
+    consistency: !!(window.__consistency && window.__consistency()),
     understanding: !$("auto-assist") || $("auto-assist").checked,
     random_seed: $("random-seed").checked,
     seed: $("random-seed").checked ? null : Number($("seed").value || 0),
@@ -1729,6 +1745,29 @@ async function loadPcTab(reset) {
 }
 
 /* ---------- Library ---------- */
+/* The picture rows (Recent, Library): each tile carries its picture's shape in --r, and look.css lines them up in even
+   rows, newest first, left to right. A shape that isn't known yet is corrected when the thumbnail arrives. */
+function shapeOf(it) { return it && (it.pw || it.width) > 0 && (it.ph || it.height) > 0 ? (it.pw || it.width) / (it.ph || it.height) : 0; }
+function setShape(tile, r) { tile.style.setProperty("--r", Math.min(2.6, Math.max(0.5, r || 1)).toFixed(4)); }
+function shapeTile(tile, it, img) {
+  const r = shapeOf(it);
+  setShape(tile, r);
+  if (img) img.addEventListener("load", () => {
+    const n = img.naturalWidth / img.naturalHeight;
+    if (n && Math.abs(n - (r || 0)) > n * 0.04) setShape(tile, n);
+  }, { once: true });
+}
+/* the colours behind a page come from the picture on it (look.css blurs it) */
+function setGlow(name, url) { document.documentElement.style.setProperty("--glow-" + name, url ? 'url("' + url + '")' : "none"); }
+function dayName(t) {
+  const d = new Date(t * 1000), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const n = Math.round((day(now) - day(d)) / 864e5);
+  if (!t || isNaN(n)) return "Earlier";
+  if (n <= 0) return "Today";
+  if (n === 1) return "Yesterday";
+  if (n < 7) return d.toLocaleDateString("en-GB", { weekday: "long" });
+  return d.toLocaleDateString("en-GB", d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" });
+}
 async function refreshLibrary() {
   const q = "/api/gallery?mode=" + encodeURIComponent(state.libMode) + (state.libFav ? "&fav=1" : "");
   try {
@@ -1753,6 +1792,7 @@ async function refreshLibrary() {
     }
     state.library = state.libEngine ? all.filter((it) => engineOf(it) === state.libEngine) : all;
     const box = $("lib-grid");
+    ["lib-select", "lib-delall"].forEach((id) => { if ($(id)) $(id).classList.toggle("hidden", !state.library.length); });
     if (!state.library.length) {
       box.innerHTML = '<p class="muted">' + (state.libMedia === "video" ? "No videos here yet. Make one in Video mode and it will show up here."
         : state.libMedia === "image" ? "No images here yet." : "Nothing in the library yet. Generate an image and it will show up here.") + '</p>';
@@ -1763,7 +1803,14 @@ async function refreshLibrary() {
     const old = new Map();
     [...box.children].forEach((c) => { if (c.dataset && c.dataset.id) old.set(c.dataset.id, c); });
     const frag = document.createDocumentFragment();
+    let day = "";
     state.library.forEach((it, i) => {
+      const name = dayName(it.t);
+      if (name !== day) {
+        if (day) frag.appendChild(Object.assign(document.createElement("i"), { className: "row-end" }));
+        frag.appendChild(Object.assign(document.createElement("h2"), { className: "lib-day", textContent: name }));
+        day = name;
+      }
       let b = old.get(it.id);
       if (!b) {
         b = document.createElement("button");
@@ -1772,13 +1819,13 @@ async function refreshLibrary() {
         b.dataset.id = it.id;
         const thumb = document.createElement("span");
         thumb.className = "thumb";
-        if (it.width > 0 && it.height > 0) thumb.style.aspectRatio = it.width + " / " + it.height;
         const img = document.createElement("img");
         img.loading = "lazy";
         img.decoding = "async";
         img.alt = it.prompt_user || it.prompt || "Result";
         img.addEventListener("load", () => img.classList.add("is-in"), { once: true });
         img.addEventListener("error", () => img.classList.add("is-in"), { once: true });
+        shapeTile(b, it, img);
         img.src = it.thumb;
         if (img.complete) img.classList.add("is-in");
         thumb.appendChild(img);
@@ -2154,8 +2201,8 @@ function bind() {
   bindPcSearchField();
 
   document.querySelectorAll("#lib-modes button").forEach((b) => b.addEventListener("click", () => {
-    state.libMode = b.dataset.lib;
-    document.querySelectorAll("#lib-modes button").forEach((x) => x.classList.toggle("is-on", x === b));
+    state.libMode = state.libMode === b.dataset.lib ? "all" : b.dataset.lib;      // a second tap shows everything again
+    document.querySelectorAll("#lib-modes button").forEach((x) => x.classList.toggle("is-on", x.dataset.lib === state.libMode));
     refreshLibrary();
   }));
   $("lib-fav").addEventListener("change", () => { state.libFav = $("lib-fav").checked; refreshLibrary(); });
@@ -2172,7 +2219,6 @@ function bind() {
     if (!it) return;
     copyText(promptText(it, "original"), $("viewer-copy"), "Copied", "Copy prompt");
   });
-  $("viewer-reuse").addEventListener("click", () => reuseSettings(state.library[state.viewerIndex]));
   $("viewer-edit").addEventListener("click", () => editThis(state.library[state.viewerIndex]));
   $("viewer-ba").addEventListener("click", toggleViewerCompare);
   $("viewer-fav").addEventListener("click", () => toggleFav().catch((e) => alert(e.message)));
@@ -2337,7 +2383,8 @@ function renderReuse(boxId, actionsId, it) {
   if (hasEnhanced) btns.push({ id: "re", label: "Reuse enhanced prompt", ico: "E", fn: () => reusePrompt(it, "enhanced") });
   const hasInputs = it.mode === "edit" && ((it.input_snapshots && it.input_snapshots.length) || (it.source_images && it.source_images.length) || it.has_before);
   btns.push({ id: "ri", label: "Reuse input images", ico: "I", fn: () => reuseInputs(it), disabled: !hasInputs });
-  btns.push({ id: "o1", label: "Use output as Picture 1", ico: "1", fn: () => reuseOutput(it, "picture1") });
+  if (boxId !== "viewer-reuse-box")      // the viewer's own "Edit this" button does exactly this
+    btns.push({ id: "o1", label: "Use output as Picture 1", ico: "1", fn: () => reuseOutput(it, "picture1") });
   btns.push({ id: "on", label: "Add output as next image", ico: "+", fn: () => reuseOutput(it, "next") });
   btns.push({ id: "ra", label: "Reuse all settings", ico: "*", fn: () => reuseAll(it) });
   btns.forEach((spec) => {
@@ -2442,6 +2489,7 @@ async function reuseAll(it) {
     state.camera = Object.assign({}, it.camera || {});
     if (typeof renderCameraChips === "function") renderCameraChips();
     document.querySelectorAll("#pe-modes button").forEach((b) => b.classList.toggle("is-on", b.dataset.peMode === state.peMode));
+    state.moreDetail = !!it.more_detail;
     if (it.seed != null) {
       $("random-seed").checked = false;
       $("seed").disabled = false;
@@ -2509,36 +2557,8 @@ function bindCompareHold(el) {
   el.addEventListener("pointerleave", off);
 }
 
-async function refreshRecent() {
-  const strip = $("recent-strip");
-  const row = $("recent-row");
-  if (!strip || !row) return;
-  try {
-    const data = await api("/api/gallery?mode=all");
-    const items = (data.items || []).slice(0, 12);
-    row.innerHTML = "";
-    if (!items.length) { strip.classList.add("hidden"); return; }
-    strip.classList.remove("hidden");
-    items.forEach((it, i) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.title = it.prompt_user || it.prompt || it.filename || "";
-      const thumb = document.createElement("span");
-      thumb.className = "thumb";
-      const img = document.createElement("img");
-      img.loading = "lazy";
-      img.decoding = "async";
-      img.alt = "";
-      img.src = it.thumb;
-      thumb.appendChild(img);
-      b.appendChild(thumb);
-      b.addEventListener("click", () => { setView("library"); state.library = items; openViewer(i); });
-      row.appendChild(b);
-    });
-  } catch (e) {
-    strip.classList.add("hidden");
-  }
-}
+/* Recent is drawn further down (grouped by edit thread). Start-up calls this before that code has loaded: do nothing then. */
+async function refreshRecent() {}
 
 function bindExtras() {
   if ($("result-copy")) $("result-copy").addEventListener("click", () => copyText(promptText(state.reuseItem, "original"), $("result-copy"), "Copied", "Copy prompt"));
@@ -2586,8 +2606,6 @@ function setEditKind(kind) {
       ? "Pick one option per group. In Edit, this re-shoots the same scene of Picture 1 from the new viewpoint, keeping identity and scene contents consistent."
       : "Pick one option per group. These camera notes are added to the prompt that is sent.";
   }
-  if ($("assist-toggle-wrap")) $("assist-toggle-wrap").classList.toggle("hidden", state.mode !== "edit");
-  if ($("assist-hint")) $("assist-hint").classList.toggle("hidden", state.mode !== "edit");
   if (typeof renderResMenu === "function") renderResMenu();
   if (typeof scheduleOutputSize === "function") scheduleOutputSize();
   renderSlots();
@@ -2804,10 +2822,6 @@ function bindAssistCamera() {
   });
   if (typeof setEditKind === "function") setEditKind(state.refMode ? "ref" : "edit");
   renderCameraChips();
-  if (state.mode === "t2i") {
-    if ($("assist-toggle-wrap")) $("assist-toggle-wrap").classList.add("hidden");
-    if ($("assist-hint")) $("assist-hint").classList.add("hidden");
-  }
 }
 
 
@@ -2843,7 +2857,21 @@ const LS = {
 /* ---------- settings mode: Auto (sampling follows the loaded model) or Manual (your own values, per engine) ---------- */
 const TUNE_KEYS = ["steps", "cfg", "sampler_name", "scheduler"];
 function tuneMode() { return LS.get("cs.tune.mode", "auto") === "manual" ? "manual" : "auto"; }
+// Extra instructions: sentences the app adds to an edit. Off until you tick them, in Auto and Manual.
+function helperOn(id) { const el = document.getElementById(id); return !!(el && el.checked); }
 function tuneKey(id) { return "cs.manual." + (id && id !== "none" ? id : "builtin"); }
+// once: until 0.2.61, switching to Manual right after Image -> Video saved the picture engine's 6 steps / CFG 1 under the
+// video engine (it wants 8 / 1.5). Those values were never the user's, so they go.
+(function () {
+  if (LS.get("cs.manual.fix1", "")) return;
+  try {
+    Object.keys(localStorage).filter((k) => /^cs\.manual\.h3_.*(t2v|i2v|r2v)$/.test(k)).forEach((k) => {
+      const v = JSON.parse(localStorage.getItem(k) || "{}");
+      if (Number(v.steps) === 6 && Number(v.cfg) === 1) localStorage.removeItem(k);
+    });
+  } catch (e) {}
+  LS.set("cs.manual.fix1", "1");
+})();
 function saveManual(id) {
   const v = {};
   TUNE_KEYS.forEach((k) => { const el = $(k); if (el) v[k] = el.value; });
@@ -2958,7 +2986,16 @@ closeResMenu = function () {
 /* Old patch layers exposed these; keep harmless aliases. */
 function closePops() { hidePops(); }
 function closeSettings() { hidePops(); }
-function openSettings() { showPop("settings-pop", $("settings-gear")); }
+/* One panel, two doors: the engine name opens the engine and its models, the sliders button opens everything else.
+   Manual (the board) links to the whole panel. */
+function openSettings(view) {
+  const pop = $("settings-pop");
+  view = tuneMode() === "manual" ? "all" : (view === "engine" ? "engine" : "rest");
+  if (_openPop === pop && pop.dataset.view !== view) hidePops();
+  pop.dataset.view = view;
+  $("settings-title").textContent = view === "engine" ? "Engine" : "Settings";
+  showPop("settings-pop", $(view === "engine" ? "engine-pill" : "settings-gear"));
+}
 
 /* ---------- + panel ---------- */
 const _attached = {}; /* library id -> input name */
@@ -3071,7 +3108,8 @@ function syncPills() {
 
   const rnd = $("random-seed");
   const seedVal = $("seed") ? $("seed").value : "";
-  if ($("seed-pill-label")) $("seed-pill-label").textContent = (rnd && !rnd.checked) ? (seedVal || "0") : "Random";
+  if ($("seed-pill-label")) $("seed-pill-label").textContent = (rnd && !rnd.checked) ? "Locked" : "Random";
+  if ($("seed-pill")) $("seed-pill").title = (rnd && !rnd.checked) ? "Locked to " + (seedVal || "0") + ": the same prompt gives the same result" : "A new seed every time";
   if ($("seed-pill")) $("seed-pill").classList.toggle("is-on", !!(rnd && !rnd.checked));
 }
 
@@ -3406,12 +3444,13 @@ refreshRecent = async function () {
   if (!strip || !row) return;
   try {
     const data = await api("/api/gallery?mode=all");
-    const items = (data.items || []).slice(0, 60);
+    const items = (data.items || []).slice(0, 240);      // enough that one long edit session doesn't empty the page
     state.recentItems = items;
     if (items.length && !state.lastSeed && items[0].seed != null) state.lastSeed = items[0].seed;
-    row.innerHTML = "";
+    if (!window.__recentGroups || !items.length) row.innerHTML = "";
     strip.classList.toggle("hidden", !items.length);
     document.body.classList.toggle("has-feed", items.length > 0);
+    if (window.__recentGroups) return;                  // the grouped version below draws the tiles: once, not twice
     items.forEach((it, i) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -3422,7 +3461,7 @@ refreshRecent = async function () {
       img.loading = "lazy";
       img.decoding = "async";
       img.alt = it.prompt_user || it.prompt || "Image";
-      if (it.width && it.height) { img.width = it.width; img.height = it.height; }
+      shapeTile(b, it, img);
       img.src = it.thumb;
       thumb.appendChild(img);
       b.appendChild(thumb);
@@ -3455,12 +3494,15 @@ closeViewer = function () {
 };
 
 /* ---------- assist preview ("Will also send") ---------- */
+let _assistAsk = 0;
 refreshAssistPreview = async function () {
+  const ask = ++_assistAsk;
   const box = $("assist-preview");
   if (!box) return;
-  const assistOn = state.mode === "edit" && !($("auto-assist") && !$("auto-assist").checked);
+  const assistOn = !($("auto-assist") && !$("auto-assist").checked);      // pictures, edits and videos alike
   const hasCam = Object.keys(state.camera || {}).length > 0;
   const prompt = ($("prompt").value || "").trim();
+  const card = (window.__engineCard && window.__engineCard()) || null;
   if ((!assistOn && !hasCam) || !prompt) { box.classList.add("hidden"); syncDockHeight(); return; }
   try {
     const res = await api("/api/assist", {
@@ -3468,7 +3510,10 @@ refreshAssistPreview = async function () {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.assign({
         prompt,
-        n_images: state.images.length,
+        n_images: state.mode === "t2i" && !(card && card.media === "video") ? 0 : state.images.length,
+        workflow_id: card ? card.id : "",
+        tune_mode: tuneMode(),
+        pe: !!($("pe") && $("pe").checked), pe_mode: state.peMode || "fast",
         images: (state.images || []).map((r) => r && r.name).filter(Boolean),
         image_roles: state.roles || [],
         ref_mode: !!state.refMode,
@@ -3485,9 +3530,14 @@ refreshAssistPreview = async function () {
     const appended = (res.appended || "") + (res.camera_block ? ((res.appended ? "\n\n" : "") + res.camera_block) : "");
     const layout = res.layout_hint || (res.layout && res.layout.hint) || "";
     const text = appended + (layout ? ((appended ? "\n\n" : "") + "Layout: " + layout) : "");
-    if (!text) { box.classList.add("hidden"); syncDockHeight(); return; }
-    $("assist-preview-text").textContent = text;
-    setFoldPreview("assist-preview", text);
+    if (ask !== _assistAsk) return;               // you typed on, or the engine changed: the next answer is on its way
+    const read = (res.read || []).join(" · ");
+    if (!text && !read) { box.classList.add("hidden"); syncDockHeight(); return; }
+    box.classList.toggle("has-read", !!read);
+    box.querySelector(".fold-label").textContent = read ? "Understood" : "Will also send";
+    $("assist-preview-text").textContent = text ? (read ? (res.video ? "Sent as: " : "Also sent: ") : "") + text
+      : "Your words already say it all, so they're sent as they are.";
+    setFoldPreview("assist-preview", read || text);
     box.classList.remove("hidden");
   } catch (e) {
     box.classList.add("hidden");
@@ -3665,7 +3715,7 @@ function bindShell() {
   on("seed-pill", "click", (e) => showPop("seed-pop", e.currentTarget));
   on("roles-pill", "click", (e) => { renderRolesPop(); showPop("roles-pop", e.currentTarget); });
   on("help-pill", "click", (e) => { renderHelp(); showPop("help-pop", e.currentTarget); });
-  on("settings-gear", "click", (e) => showPop("settings-pop", e.currentTarget));
+  on("settings-gear", "click", () => openSettings());
   on("settings-close", "click", hidePops);
   on("mark-pill", "click", openMarkSheet);
   on("add-images", "click", (e) => { e.stopPropagation(); openAddMenu(e.currentTarget); });
@@ -4143,7 +4193,7 @@ function bindShell() {
     });
     if (video) {
       $("prompt").placeholder = ({ i2v: "Describe how Picture 1 should move…", r2v: "Describe a scene with the people and things in your pictures…",
-        long: "Tell the whole story. Mark shots with [Shot 2] or 00:05…" })[state.vmode] || "Describe a video…";
+        long: "Tell the whole story: Scene 1… Scene 2… or just one part after another" })[state.vmode] || "Describe a video…";
     } else {
       syncPlaceholder();
     }
@@ -4165,13 +4215,33 @@ function bindShell() {
     syncMediaChrome();
   }
 
+  /* Image and Video each keep their own prompt: the words for a picture rarely suit a video, and the other way round.
+     The other side's text is one tap away while this side is empty. */
+  const otherMedia = () => (state.media === "video" ? "image" : "video");
+  function syncCarry() {
+    const b = $("prompt-carry");
+    if (!b) return;
+    const other = otherMedia(), show = !$("prompt").value.trim() && !!LS.get("cs.p." + other, "").trim();
+    b.classList.toggle("hidden", !show);
+    if (show) b.textContent = "Use my " + (other === "video" ? "Video" : "Image") + " prompt here too";
+  }
+  function setText(v) {
+    $("prompt").value = v;
+    $("prompt").dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if ($("prompt-carry")) $("prompt-carry").addEventListener("click", () => { setText(LS.get("cs.p." + otherMedia(), "")); $("prompt").focus(); });
+  $("prompt").addEventListener("input", syncCarry);
+
   function setMedia(m) {
-    state.media = m === "video" ? "video" : "image";
+    const next = m === "video" ? "video" : "image", swap = next !== state.media;
+    if (swap) LS.set("cs.p." + state.media, $("prompt").value);
+    state.media = next;
     LS.set("cs.media", state.media);
     hidePops();
     closeAddMenu();
     if (state.media === "video") setVideoMode(state.images.length && !["r2v", "v2v", "long"].includes(state.vmode) ? "i2v" : state.vmode);
     else { setMode(state.images.length ? "edit" : "t2i"); syncMediaChrome(); }
+    if (swap) setText(LS.get("cs.p." + next, ""));
     if (typeof renderCameraChips === "function") renderCameraChips();   // video-only moves show only in Video
   }
   window.setMedia = setMedia;
@@ -4208,10 +4278,10 @@ function bindShell() {
     if (state.media !== "video") return;
     $("help-list").innerHTML = [
       "Tap the <b>video icon</b> next to + to switch between Image and Video.",
-      "<b>Create</b> makes a clip from text. The <b>image-to-video</b> icon animates one start picture.",
+      "The <b>video type</b> button picks what it starts from: words, a picture, reference pictures, or a long video. Adding a picture switches to Image to video by itself.",
       "Describe the motion: what moves, how fast, and where the camera goes.",
-      "<b>Size</b> sets the frame shape and resolution, <b>Length</b> the clip duration.",
-      "Video generation is not connected to ComfyUI yet. The interface is ready for when it is.",
+      "<b>Scenes</b>: write “Scene 1 … Scene 2 …”, a numbered list, or “first … then … finally”, or build them in the Scenes panel.",
+      "<b>Size</b> and <b>Length</b> also follow your words: “10 second video”, “720p”, “vertical format”.",
     ].map((t) => "<li>" + t + "</li>").join("");
   };
 
@@ -4221,7 +4291,7 @@ function bindShell() {
       hidePops();
       if (!$("prompt").value.trim()) { showError("Write a prompt first."); return; }
       if (state.vmode === "i2v" && !state.images.length) { showError("Add a start image first."); return; }
-      showError("Video generation isn't connected to ComfyUI yet. Your prompt and settings are kept; switch to Image to generate now.");
+      showError("The video engine is still loading. Try again in a moment.");
       return;
     }
     return baseGenerate.apply(this, arguments);
@@ -4256,7 +4326,7 @@ function bindShell() {
     image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg>',
     video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="13.5" height="12" rx="3"/><path d="M16 10.5l5.5-3v9l-5.5-3z"/></svg>',
   };
-  const BUILTIN = { id: "builtin", name: "MiniMax H3 (built-in)", family: "MiniMax H3", tasks: ["t2i", "edit"] };
+  const BUILTIN = { id: "builtin", name: "MiniMax H3 (built-in)", family: "MiniMax H3", tasks: ["t2i", "edit"], description: "MiniMax's own picture engine: makes new pictures and edits yours. Needs no workflow file." };
   let list = [];
   let active = null;      /* {card, options, summary} for a non-built-in engine */
   let applyToken = 0;
@@ -4267,7 +4337,15 @@ function bindShell() {
     return state.mode === "edit" ? "edit" : "t2i";
   }
   function isImageTask(t) { return t === "t2i" || t === "edit"; }
-  function forTask(t) { return list.filter((w) => w.task === t); }
+  // "tune" on a card: shown only in Automatic or only in Manual (Ideogram: one engine there, its separate workflows here)
+  function forTask(t) { return list.filter((w) => w.task === t && (!w.tune || w.tune === tuneMode())); }
+  function otherHalf(id, t) {                      // the same engine on the other side of the Auto / Manual switch
+    const w = list.find((x) => x.id === id);
+    if (!w || !w.tune || w.tune === tuneMode()) return id;
+    const c = forTask(t).filter((x) => x.tune && x.family === w.family).sort((a, b) => (a.picture_min || 0) - (b.picture_min || 0));
+    const n = state.images.length;
+    return ((c.find((x) => n >= (x.picture_min || 0) && n <= (x.picture_max || 99)) || c[0]) || {}).id || id;
+  }
   window.__wfForTask = forTask;
   window.__wfCurrentTask = currentTask;
   window.__wfList = () => list;
@@ -4281,17 +4359,23 @@ function bindShell() {
       const fromPic = (w) => /i2v|image[ -]to[ -]video/i.test((w.id || "") + " " + (w.name || ""));
       const savedL = LS.get("cs.wf.long", "");
       const sw = items.find((w) => w.id === savedL);
-      if (sw && fromPic(sw) === withPic) return savedL;
+      if (sw && (fromPic(sw) === withPic || tuneMode() === "manual")) return savedL;      // Manual: your pick stays
       const fam = sw ? (sw.family || "Custom") : "MiniMax H3";
       const pickL = items.find((w) => fromPic(w) === withPic && (w.family || "Custom") === fam) || items.find((w) => fromPic(w) === withPic);
       if (pickL) return pickL.id;
     }
-    const saved = LS.get("cs.wf." + t, "");
-    if (saved && (saved === "builtin" || forTask(t).some((w) => w.id === saved))) return saved;
+    const saved = otherHalf(LS.get("cs.wf." + t, ""), t);
+    const sv = forTask(t).find((w) => w.id === saved);
+    // a saved pick whose files are gone can't run: Auto uses one that can (Manual keeps it, so you can choose other files)
+    const stuck = sv && (sv.missing_main || []).length && tuneMode() !== "manual" && (isImageTask(t) || forTask(t).some((w) => !(w.missing_main || []).length));
+    if (saved && (saved === "builtin" || (sv && !stuck))) return saved;
     if (isImageTask(t)) return "builtin";
     /* Default: an engine that works with the pictures attached right now. */
-    const usable = forTask(t).filter((w) => (w.picture_min || 0) <= state.images.length);
-    return ((usable[0] || forTask(t)[0]) || {}).id || "";
+    const ready = forTask(t).filter((w) => !(w.missing_main || []).length);
+    const usable = (ready.length ? ready : forTask(t)).filter((w) => (w.picture_min || 0) <= state.images.length);
+    const usual = { t2v: "h3_t2v", i2v: "h3_i2v", r2v: "h3_r2v" }[t];      // the plain engine, not a special-purpose one
+    const pool = usable.length ? usable : ready.length ? ready : forTask(t);
+    return ((pool.find((w) => w.id === usual) || pool[0]) || {}).id || "";
   }
 
   let listRetry = 0;
@@ -4325,6 +4409,7 @@ function bindShell() {
   function setBody(on) {
     const s = (on && active && active.card.slots) || {};
     document.body.classList.toggle("wf-active", !!on);
+    setTimeout(() => { if (typeof scheduleAssistPreview === "function") scheduleAssistPreview(); }, 60);   // said differently per engine
     const card = (on && active && active.card) || {};
     /* Size: width/height inputs, a resolution label (MiniMax H3 AIO) or a megapixel rule (LTX). */
     const hasSize = !!((s.width || []).length || s.res_label || (s.megapixels || []).length || (s.size_combo || []).length || (s.aspect_combo || []).length || card.size_rule);
@@ -4403,7 +4488,10 @@ function bindShell() {
       const sel = document.createElement("select");
       sel.dataset.key = m.key;
       const choices = pickFrom.length ? pickFrom : ((m.choices || []).length ? m.choices : [m.value]);
-      fillSelect(sel, choices, LS.get("cs.wfm." + card.id + "." + m.key, m.value));
+      // a saved pick only counts while that file is still here; a missing file is shown by name, never swapped for the first in the list
+      const savedPick = LS.get("cs.wfm." + card.id + "." + m.key, m.value);
+      const pickNow = choices.indexOf(savedPick) >= 0 ? savedPick : m.value;
+      fillSelect(sel, m.missing && choices.indexOf(pickNow) < 0 ? [m.value].concat(choices) : choices, pickNow);
       sel.addEventListener("change", () => LS.set("cs.wfm." + card.id + "." + m.key, sel.value));
       lab.appendChild(sel);
       box.appendChild(lab);
@@ -4411,9 +4499,12 @@ function bindShell() {
         /* the workflow was made with a file this PC doesn't have: say so, keep it usable with your own */
         const tip = document.createElement("p");
         tip.className = "pop-note";
-        const short = String(m.wanted).split(/[\/]/).pop();
-        tip.textContent = "This workflow was made with " + short + ", which isn't on this PC. It will use the model picked above. "
-          + "Choose any of yours, or download the original on the Workflows page.";
+        const short = String(m.wanted).split(/[\\/]/).pop();
+        tip.textContent = m.missing
+          ? short + " isn't on this PC, and nothing you have can stand in for it. Download it on the Workflows page, or pick another engine."
+          : "This workflow was made with " + short + ", which isn't on this PC. It will use the model picked above. "
+            + "Choose any of yours, or download the original on the Workflows page.";
+        tip.classList.toggle("is-missing", !!m.missing);
         box.appendChild(tip);
       }
     });
@@ -4449,7 +4540,6 @@ function bindShell() {
     }
     if (tuneMode() === "manual") restoreManual(card.id);
     applyModelRecipe(false);
-    if ($("krea-keepface-group")) $("krea-keepface-group").classList.toggle("hidden", card.edit_kind !== "krea_edit");
     setTimeout(() => window.__syncKreaHint && window.__syncKreaHint(), 0);
     renderKnobs();
   }
@@ -4580,11 +4670,11 @@ function bindShell() {
     { fam: "MOSS", lora: /8-steps-dmd/i, steps: 8, cfg: 1, sampler: "euler", scheduler: "simple",
       note: "MOSS with the 8-step DMD2 LoRA: 8 steps, CFG 1, euler / simple (KroMOSS model card). The negative prompt is not used at CFG 1." },
     { fam: "MOSS", model: /kromoss|moss_image_base/i, steps: 50, cfg: 3, sampler: "euler", scheduler: "simple",
-      note: "KroMOSS / MOSS Base: 50 steps, CFG 3, euler (the model card's settings). For speed add the 8-steps-dmd2 LoRA: 8 steps, CFG 1." },
+      note: "KroMOSS / MOSS Base: 50 steps, CFG 3, euler, with layer 22 skipped for cleaner detail (the model card's settings). For speed add the 8-steps-dmd2 LoRA: 8 steps, CFG 1." },
     { fam: "MOSS", model: /turbo/i, steps: 8, cfg: 1, sampler: "euler", scheduler: "simple",
       note: "MOSS Turbo: 8 steps, CFG 1, euler / simple." },
     { fam: "MOSS", model: /sft/i, steps: 25, cfg: 2.5, sampler: "er_sde", scheduler: "simple",
-      note: "MOSS SFT: 25 steps, CFG 2.5, er_sde / simple (the official template)." },
+      note: "MOSS SFT: 25 steps, CFG 2.5, er_sde / simple (the official template), with layer 22 skipped for cleaner detail." },
     { card: /^krea2_edit$/, model: /raw/i, steps: 40, cfg: 3.5, sampler: "euler", scheduler: "simple",
       note: "Krea 2 Edit on Raw: 40 steps, CFG 3.5, euler. Best for removals; slower." },
     { card: /^krea2_edit$/, steps: 10, cfg: 1, sampler: "euler", scheduler: "simple",
@@ -4688,107 +4778,29 @@ function bindShell() {
   function loadKnobVals(id) { try { return JSON.parse(LS.get(knobsKey(id), "{}")) || {}; } catch (e) { return {}; } }
   function saveKnobVals(id, v) { LS.set(knobsKey(id), JSON.stringify(v)); }
   function renderKnobs() {
-    const group = $("wf-knobs-group"), box = $("wf-knobs");
-    if (!group || !box) return;
-    const on = !!(active && tuneMode() === "manual");
-    group.classList.toggle("hidden", !on);
-    if (!on) return;
-    const id = active.card.id, knobs = active.knobs || [];
-    const vals = loadKnobVals(id);
-    box.innerHTML = "";
-    if (!knobs.length) { box.innerHTML = '<p class="pop-note">The app’s own controls already cover every setting in this workflow.</p>'; return; }
-    // nodes that share a name get their id added, so two "Scale Image" nodes can be told apart
-    const byGroup = new Map(), groupNodes = new Map();
-    knobs.forEach((k) => {
-      if (!groupNodes.has(k.group)) groupNodes.set(k.group, new Set());
-      groupNodes.get(k.group).add(k.node);
-    });
-    knobs.forEach((k) => {
-      const name = groupNodes.get(k.group).size > 1 ? k.group + " (" + k.node + ")" : k.group;
-      if (!byGroup.has(name)) byGroup.set(name, []);
-      byGroup.get(name).push(k);
-    });
-    let changed = 0;
-    byGroup.forEach((list, name) => {
-      const det = document.createElement("details");
-      det.className = "knob-node";
-      const sum = document.createElement("summary");
-      sum.textContent = name;
-      det.appendChild(sum);
-      const grid = document.createElement("div");
-      grid.className = "field-grid";
-      list.forEach((k) => {
-        const key = k.node + "." + k.input;
-        const has = Object.prototype.hasOwnProperty.call(vals, key);
-        const cur = has ? vals[key] : k.value;
-        if (has && String(vals[key]) !== String(k.value)) { changed++; det.classList.add("is-changed"); }
-        const lab = document.createElement("label");
-        lab.className = "field" + (k.type === "string" && k.multiline ? " wide" : "");
-        lab.appendChild(document.createTextNode(k.label + " "));
-        let el;
-        if (k.type === "combo") {
-          el = document.createElement("select");
-          (k.options || []).forEach((o) => { const op = document.createElement("option"); op.value = o; op.textContent = o; el.appendChild(op); });
-          el.value = String(cur);
-        } else if (k.type === "boolean") {
-          el = document.createElement("input"); el.type = "checkbox"; el.checked = !!cur;
-          lab.classList.add("check-row");
-        } else if (k.type === "int" || k.type === "float") {
-          el = document.createElement("input"); el.type = "number"; el.inputMode = k.type === "int" ? "numeric" : "decimal";
-          if (k.min != null) el.min = k.min;
-          if (k.max != null && k.max < 1e9) el.max = k.max;
-          el.step = k.step != null ? k.step : (k.type === "int" ? 1 : "any");
-          el.value = cur;
-        } else {
-          el = document.createElement(k.multiline ? "textarea" : "input");
-          if (k.multiline) el.rows = 2;
-          el.value = cur == null ? "" : cur;
-        }
-        if (k.tip) lab.title = k.tip;
-        el.addEventListener("change", () => {
-          const v = loadKnobVals(id);
-          let val;
-          if (k.type === "boolean") val = el.checked;
-          else if (k.type === "int") val = Math.round(Number(el.value));
-          else if (k.type === "float") val = Number(el.value);
-          else val = el.value;
-          if ((k.type === "int" || k.type === "float") && !isFinite(val)) return;
-          if (String(val) === String(k.value)) delete v[key]; else v[key] = val;
-          saveKnobVals(id, v);
-          det.classList.toggle("is-changed", Object.keys(v).some((x) => list.some((q) => q.node + "." + q.input === x)));
-          syncKnobCount();
-        });
-        lab.appendChild(el);
-        if (k.tip) { const t = document.createElement("small"); t.className = "knob-tip"; t.textContent = k.tip; lab.appendChild(t); }
-        grid.appendChild(lab);
-      });
-      det.appendChild(grid);
-      box.appendChild(det);
-    });
-    syncKnobCount();
+    if (window.__boardRefresh) window.__boardRefresh();
   }
-  function syncKnobCount() {
-    if (!active || !$("wf-knobs-count")) return;
-    const n = Object.keys(loadKnobVals(active.card.id)).length;
-    $("wf-knobs-count").textContent = n ? n + " changed" : "workflow defaults";
-  }
+  window.__knobs = {
+    get: loadKnobVals,
+    set(id, k, val) {                // k = one entry of the workflow's knobs; its own value again = not changed
+      const v = loadKnobVals(id), key = k.node + "." + k.input;
+      if (String(val) === String(k.value)) delete v[key]; else v[key] = val;
+      saveKnobVals(id, v);
+    },
+    reset(id) { saveKnobVals(id, {}); },
+  };
   function manualOverrides() {
     if (!active || tuneMode() !== "manual") return null;
     const v = loadKnobVals(active.card.id);
     return Object.keys(v).length ? v : null;
   }
-  if ($("wf-knobs-reset")) $("wf-knobs-reset").addEventListener("click", () => {
-    if (!active) return;
-    saveKnobVals(active.card.id, {});
-    renderKnobs();
-    toast("Workflow settings back to the workflow's own values");
-  });
   window.__renderKnobs = renderKnobs;
   window.__refillWfSettings = () => { if (active) fillWfSettings(); };
 
   function renderEngine() {
     const t = currentTask();
     const fam = $("wf-family"), pick = $("wf-pick");
+    if (!state.engine) return;
     const items = forTask(t);
     const families = [];
     if (isImageTask(t)) families.push(BUILTIN.family);
@@ -4800,7 +4812,10 @@ function bindShell() {
     }
     families.forEach((f) => {
       const o = document.createElement("option");
-      o.value = f; o.textContent = f;
+      const mine = items.filter((w) => (w.family || "Custom") === f);
+      const none = !(isImageTask(t) && f === BUILTIN.family) && mine.every((w) => (w.missing_main || []).length);
+      o.value = f; o.textContent = f + (none ? " (needs files: see Workflows)" : "");
+      o.disabled = none && f !== cur;
       fam.appendChild(o);
     });
     if (cur) fam.value = cur;
@@ -4812,7 +4827,9 @@ function bindShell() {
     }
     items.filter((w) => (w.family || "Custom") === fam.value).forEach((w) => {
       const o = document.createElement("option");
-      o.value = w.id; o.textContent = w.name + (w.source === "user" ? "" : " (built-in)");
+      const miss = (w.missing_main || []).length;
+      o.value = w.id; o.textContent = w.name + (miss ? " (needs files: see Workflows)" : w.source === "user" ? "" : " (built-in)");
+      o.disabled = !!miss && w.id !== state.engine;
       pick.appendChild(o);
     });
     if (state.engine) pick.value = state.engine;
@@ -4842,6 +4859,8 @@ function bindShell() {
       t = "t2v";
       setTimeout(() => { if (state.vmode === "t2v" && window.setVideoMode) window.setVideoMode("t2v"); }, 0);   // chip label
     }
+    $("wf-task-label").textContent = TASK_LABEL[t] + " workflow";
+    $("wf-note").textContent = "Loading…";
     const items = forTask(t);
     let id = chosenId(t);
     if (id !== "builtin" && !items.find((w) => w.id === id)) id = isImageTask(t) ? "builtin" : (items[0] ? items[0].id : "");
@@ -4930,7 +4949,7 @@ function bindShell() {
       const [a, b] = state.video.aspect === "match"
         ? (p1v && p1v.width && p1v.height ? [p1v.width, p1v.height] : [16, 9])
         : (state.video.aspect || "16:9").split(":").map(Number);
-      const short = state.video.res === "480p" ? 480 : 720;
+      const short = parseInt(state.video.res, 10) || 720;
       return a >= b ? { width: snap32(short * a / b), height: snap32(short) } : { width: snap32(short), height: snap32(short * b / a) };
     }
     let a = 1, b = 1;
@@ -4954,6 +4973,7 @@ function bindShell() {
   }
 
   window.__wfSize = wfSize;
+  window.__engineCard = () => (document.body.classList.contains("wf-active") && active && active.card) || null;
   /* ---------- generate with an uploaded engine ---------- */
   async function runWorkflow() {
     const card = active.card, s = card.slots || {};
@@ -4986,6 +5006,8 @@ function bindShell() {
       scheduler: $("scheduler").value,
       width: size.width,
       height: size.height,
+      more_detail: !!(window.__moreDetail && window.__moreDetail()),
+      consistency: !!(window.__consistency && window.__consistency()),
       size_auto: state.quality === "picture1" || state.quality === "keep" || state.quality === "match",
       seconds: card.media === "video" ? state.video.len : null,
       clip_seconds: card.media === "video" && window.__userClip ? (window.__userClip() || null) : null,
@@ -5004,9 +5026,12 @@ function bindShell() {
       image_roles: (state.roles || []).slice(),
       ref_mode: !!(state.mode === "edit" && state.refMode),
       edit_intent: (card.edit_kind === "krea_edit" && tuneMode() === "auto") ? kreaKind(prompt, Math.min(state.images.length, most)) : null,
-      keep_face: !!(card.edit_kind === "krea_edit" && $("krea-keepface") && $("krea-keepface").checked),
-      keep_clothing: !$("keep-clothing") || $("keep-clothing").checked,
-      keep_quality: !$("keep-quality") || $("keep-quality").checked,
+      keep_face: helperOn("krea-keepface"),
+      keep_clothing: helperOn("keep-clothing"),
+      keep_quality: helperOn("keep-quality"),
+      only_named: helperOn("only-named"),
+      one_scene: !!(window.__oneScene && window.__oneScene()),
+      person_lock: helperOn("person-lock"),
       tune_mode: tuneMode(),
       understanding: !$("auto-assist") || $("auto-assist").checked,
       overrides: manualOverrides(),
@@ -5071,6 +5096,7 @@ function bindShell() {
     return r;
   };
 
+  window.decorateVideos = decorateVideos;          // the grouped Recent row further down needs it too
   function decorateVideos(container, items) {
     const kids = [...container.children].filter((c) => c.tagName === "BUTTON");
     (items || []).forEach((it, i) => {
@@ -5081,6 +5107,7 @@ function bindShell() {
       const pic = document.createElement("img");
       pic.className = "vid-thumb";
       pic.alt = "Video";
+      shapeTile(kids[i], it, pic);
       pic.decoding = "async";      // not "lazy": the tile has no height until the picture arrives, so lazy never loads
       pic.src = it.thumb || ("/api/thumb?id=" + encodeURIComponent(it.id));
       pic.onerror = () => {           // no thumbnail (no ffmpeg): fall back to a silent paused player
@@ -5100,7 +5127,7 @@ function bindShell() {
   const prevRecent = refreshRecent;
   refreshRecent = async function () {
     const r = await prevRecent.apply(this, arguments);
-    decorateVideos($("recent-row"), state.recentItems);
+    if (!window.__recentGroups) decorateVideos($("recent-row"), state.recentItems);
     return r;
   };
   const prevLib = refreshLibrary;
@@ -5113,6 +5140,7 @@ function bindShell() {
   openViewer = function (index) {
     const r = prevOpen.apply(this, arguments);
     const it = state.library[state.viewerIndex];
+    setGlow("viewer", it && it.thumb);
     const v = $("viewer-video");
     const isVideo = it && it.media === "video";
     $("viewer-img").classList.toggle("hidden", !!isVideo);
@@ -5351,14 +5379,13 @@ function bindShell() {
     const meta = el.querySelector(".wf-meta");
     const tag = (text, cls) => { const s = document.createElement("span"); s.className = "wf-tag" + (cls ? " " + cls : ""); s.textContent = text; meta.appendChild(s); };
     tasks.forEach((t) => tag(TASK_LABEL[t] || t));
-    tag(w.builtinCard ? "Built-in" : (w.source === "user" ? "Yours" : "Built-in"));
+    if (w.source === "user") tag("Yours");
     if (inUse) tag("In use", "on");
-    const missN = (w.missing_custom || []).length, missM = (w.missing_models || []).length;
+    const missN = (w.missing_custom || []).length, missM = (w.missing_models || []).concat(w.missing_main || []).length;
     if (missN || missM) {
       tag("Missing " + [missN ? missN + " node" + (missN === 1 ? "" : "s") : "", missM ? missM + " LoRA" + (missM === 1 ? "" : "s") : ""].filter(Boolean).join(", "), "warn");
     }
-    if (w.fit === "ok") tag("Fits your PC", "ok");
-    else if (w.fit === "heavy") { tag("Heavy for your PC", "warn"); }
+    if (w.fit === "heavy") { tag("Heavy for your PC", "warn"); }
     else if (w.fit === "no") { tag("Too heavy for your PC", "no"); }
     const ip = INSTALL[w.id];
     const addons = (ip ? ip.missing_nodes : w.missing_nodes) || [];
@@ -5391,8 +5418,8 @@ function bindShell() {
     if (ip && ip.missing) {
       if (!needsSetup(ip) || ip.fit === "no") tag("Needs " + ip.missing + " file" + (ip.missing === 1 ? "" : "s"), "warn");
       el.insertBefore(fileChoiceBlock(w, ip), el.querySelector(".wf-actions"));
-    } else if (ip && (ip.files || []).length) {
-      tag("All files here", "ok");
+    } else if (ip && (ip.files || []).length && !needsSetup(ip) && !missN && !missM && !inUse) {
+      tag("Ready", "ok");
     }
     const swapped = ((ip && ip.files) || []).filter((f) => f.using);
     if (swapped.length) el.insertBefore(swappedBlock(w, swapped), el.querySelector(".wf-actions"));
@@ -5423,7 +5450,8 @@ function bindShell() {
     const use = document.createElement("button");
     use.type = "button";
     use.className = "chip-btn primary";
-    use.textContent = "Use";
+    use.textContent = inUse ? "Open" : "Use";
+    if (inUse) use.classList.remove("primary");
     use.addEventListener("click", () => useWorkflow(w));
     actions.appendChild(use);
     if (needsSetup(ip) && ip.fit !== "no") {
@@ -6071,7 +6099,7 @@ function bindShell() {
     const box = $("vtask-list");
     box.innerHTML = "";
     VTASKS.forEach((t) => {
-      const engines = (window.__wfForTask ? window.__wfForTask(t.id) : []);
+      const engines = (window.__wfForTask ? window.__wfForTask(t.id) : []).filter((w) => !(w.missing_main || []).length);
       const b = document.createElement("button");
       b.type = "button";
       b.className = "option has-icon" + (t.id === state.vmode ? " is-on" : "") + (engines.length ? "" : " is-off");
@@ -6089,7 +6117,7 @@ function bindShell() {
       box.appendChild(b);
     });
     const a = window.__wfActive && window.__wfActive();
-    $("vtask-engine").textContent = a ? "Now using " + a.card.name : "Pick the engine in Settings";
+    $("vtask-engine").textContent = a ? "Now using " + a.card.name : "Pick one with the engine name under the prompt box";
   }
 
   $("vtask-btn").addEventListener("click", (e) => { renderTaskPop(); showPop("vtask-pop", e.currentTarget); });
@@ -6251,20 +6279,6 @@ function bindShell() {
       });
     }
   };
-
-  async function wfCheckUpdate() {
-    const msg = $("wf-app-msg"), apply = $("wf-update-apply");
-    msg.textContent = "Checking…";
-    apply.classList.add("hidden");
-    try {
-      const s = await api("/api/update/check");
-      $("wf-app-version").textContent = "Comfy Studio " + (s.version || "") + (s.head ? " · " + s.head : "");
-      msg.textContent = s.message || "";
-      if (s.behind > 0) apply.classList.remove("hidden");
-    } catch (e) { msg.textContent = e.message || "Couldn't check for updates."; }
-  }
-  $("wf-update-check").addEventListener("click", wfCheckUpdate);
-  $("wf-update-apply").addEventListener("click", () => $("update-apply").click());
 
   /* Keep the chip in step however the type changes, and never send while the engine is still loading. */
   const baseSetVideoMode = window.setVideoMode;
@@ -6866,8 +6880,8 @@ function bindShell() {
         li.appendChild(b);
       } else if (f.settings) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "chip-btn"; b.textContent = "Open Settings";
-        b.addEventListener("click", () => { hideAlert(); showPop("settings-pop", $("settings-gear")); });
+        b.type = "button"; b.className = "chip-btn"; b.textContent = "Choose a model";
+        b.addEventListener("click", () => { hideAlert(); openSettings("engine"); });
         li.appendChild(b);
       }
       ul.appendChild(li);
@@ -6890,7 +6904,7 @@ function bindShell() {
   const PILLS = {
     "res-picker": "size_image", "vsize-pill": "size_video", "vlen-pill": "length", "seed-pill": "seed",
     "lora-pill": "loras", "camera-open": "camera", "quality-pill": "enhance", "kind-pill": "edit_kind",
-    "roles-pill": "roles", "mark-pill": "mark", "inpaint-pill": "inpaint", "help-pill": "help",
+    "roles-pill": "roles", "scenes-pill": "scenes", "mark-pill": "mark", "inpaint-pill": "inpaint", "help-pill": "help",
   };
   function roles() {
     const a = window.__wfActive && window.__wfActive();
@@ -6906,12 +6920,13 @@ function bindShell() {
     const r = new Set(["help"]);
     const hasSize = !!((s.width || []).length || s.res_label || (s.megapixels || []).length || (s.size_combo || []).length || (s.aspect_combo || []).length || c.size_rule);
     if (hasSize) r.add(c.media === "video" ? "size_video" : "size_image");
-    if (c.media === "video" && ((s.length || []).length || (s.seconds || []).length)) r.add("length");
+    if (c.media === "video" && ((s.length || []).length || (s.seconds || []).length)) { r.add("length"); r.add("scenes"); }
     if ((s.seed || []).length) r.add("seed");
     if (c.supports_loras !== false) r.add("loras");
     if ((s.prompt || []).length) r.add("camera");
     // Mark (outline areas to refer to) goes with Inpaint: the same area tools feed both
     if (c.media === "image" && (c.picture_min || 0) >= 1 && c.inpaint !== false) { r.add("inpaint"); r.add("mark"); }
+    if (c.media === "video" && c.task === "r2v" && (c.picture_max || 0) >= 2 && c.assist !== false) r.add("roles");
     if ((c.media === "video" || c.media === "image") && c.enhance !== false && (s.prompt || []).length) r.add("enhance");
     if (c.media === "image" && (c.picture_max || 0) >= 1 && c.assist !== false) {
       r.add("edit_kind");
@@ -6928,6 +6943,12 @@ function bindShell() {
     document.body.classList.toggle("wf-can-inpaint", !!(window.__wfActive && window.__wfActive()) && r.has("inpaint"));
     // workflow engines that have these tools show them (the wf-active rule hides built-in-only pills otherwise)
     Object.keys(PILLS).forEach((id) => { const el = $(id); if (el) el.classList.toggle("wf-on", r.has(PILLS[id])); });
+    /* Ideogram 4.6: Quality is its own writer (ideogram.py), so Enhance says what each choice does there */
+    const a = window.__wfActive && window.__wfActive(), hint = $("pe-hint");
+    if (hint && a && /^ideogram46_/.test((a.card || {}).id || "")) {
+      if (!hint.dataset.std) hint.dataset.std = hint.textContent;
+      hint.textContent = "Off sends your words without a rewrite. Fast is the app's quick rewrite. Quality is Ideogram's own Magic Prompt: it looks at your picture and writes the full instruction. Best results, but it can add a few minutes.";
+    } else if (hint && hint.dataset.std) { hint.textContent = hint.dataset.std; delete hint.dataset.std; }
     if (window.syncHudFades) window.syncHudFades();
   }
   window.syncPillRoles = syncRoles;
@@ -7023,21 +7044,14 @@ function bindShell() {
      Typing shots sets the length to one clip per shot (or the lengths written, "Shot 1 (3s):"), capped at what this
      PC makes at that size. Change Length yourself and it stays until the number of shots changes. The server lays
      the shots out over whatever length is sent (see plan_shots in server.py). */
-  const SHOT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-    first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
-  const SHOT_RX = /(?:^|(?<=[\s.!?;,\n(\[]))\[?\s*(?:shot\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+shot)\s*\]?(?:\s*[(\[,\-–—]?\s*(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)\b\s*[)\]]?)?/gi;
-  function readShots(text) {
-    const out = [];
-    for (const m of String(text || "").matchAll(SHOT_RX)) {
-      const raw = (m[1] || m[2] || "").toLowerCase();
-      out.push({ n: /^\d+$/.test(raw) ? Number(raw) : (SHOT_WORDS[raw] || 0), own: m[3] ? Number(m[3]) : null });
-    }
-    return out.length >= 2 && out.every((s, i) => s.n === i + 1) ? out : [];
+  function readShots() {
+    const d = window.__scenes;           // set by scenes.js from /api/scenes for the prompt on screen
+    return d && d.split ? d.scenes.map((s, i) => ({ n: i + 1, own: s.seconds || null })) : [];
   }
   window.__readShots = readShots;
   function shotCard() {
     const c = card();
-    return c && c.family === "MiniMax H3" && c.media === "video" && ["t2v", "i2v", "long"].indexOf(c.task) >= 0 ? c : null;
+    return c && c.scene_clips !== false && c.family === "MiniMax H3" && c.media === "video" && ["t2v", "i2v", "long"].indexOf(c.task) >= 0 ? c : null;
   }
   function userClip() { const v = Number(LS.get("cs.v.clip", "") || 0); return v > 0 ? Math.max(1, Math.min(13, v)) : 0; }
   window.__userClip = userClip;
@@ -7078,7 +7092,8 @@ function bindShell() {
     if (top && total > top) total = top;
     setLen(Math.round(total));
   }
-  $("prompt").addEventListener("input", () => { clearTimeout(syncShots._t); syncShots._t = setTimeout(syncShots, 250); });
+  window.__setLen = setLen;
+  window.__syncShots = syncShots;
   window.__resyncShots = function () { shotSig = ""; syncShots(); };     // size / clip length changed
   window.__shotNote = function () {
     const c = shotCard();
@@ -7090,15 +7105,15 @@ function bindShell() {
       const ext = c.extend || {};
       if (!ext[state.video.res]) {
         const big = Object.keys(ext).sort((a, b) => parseInt(b) - parseInt(a))[0];
-        if (big) return " Your " + n + " shots play one after another inside one clip. For one clip per shot, pick " + big + " (extended video), then Upscale the finished video.";
+        if (big) return " Your " + n + " scenes play one after another inside one clip. For one clip per scene, pick " + big + " (extended video), then Upscale the finished video.";
       }
-      return " Too short for each of your " + n + " shots to be its own generation, so they play one after another inside one clip (give it " + n * clip + " s for one " + clip + " s generation per shot).";
+      return " Too short for each of your " + n + " scenes to be its own clip, so they play one after another inside one clip (give it " + n * clip + " s for one " + clip + " s clip per scene).";
     }
     const g = Math.min(n, 7);
-    let t = " Your " + n + " shots = " + g + " generations of " + per + " s: Shot 1 is the first clip, each next shot continues from the last frame of the one before.";
-    if (n > 7) t += " MiniMax makes at most 7 per video, so shots 7-" + n + " share the last one.";
+    let t = " Your " + n + " scenes = " + g + " clips of " + per + " s: Scene 1 is the first clip, each next scene continues from the last frame of the one before.";
+    if (n > 7) t += " MiniMax makes at most 7 per video, so scenes 7-" + n + " share the last one.";
     const safe = ((c.clip_by_res || {})[state.video.res]) || c.clip_seconds || 5;
-    if (per > safe + 0.4) t += " " + per + " s per generation is more than the " + safe + " s that fits safely at this size, so it may run out of memory.";
+    if (per > safe + 0.4) t += " " + per + " s per clip is more than the " + safe + " s that fits safely at this size, so it may run out of memory.";
     return t;
   };
 
@@ -7115,6 +7130,8 @@ function bindShell() {
   const baseEngine = window.onEngineChanged;
   window.onEngineChanged = function () {
     if (typeof baseEngine === "function") baseEngine.apply(this, arguments);
+    const vc = card();
+    if (!vc || vc.media !== "video") return;        // a picture engine has no lengths: it used to cut your video length to 10 s
     buildLength();
     resNote();
     if (window.__syncClipRow) window.__syncClipRow();
@@ -7317,7 +7334,7 @@ function bindShell() {
   }
 
   function tidy(t) {
-    return t.replace(/\(\s*\)/g, " ").replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1")
+    return t.replace(/\(\s*\)/g, " ").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1")
       .replace(/([,;])\s*(?=[,;.])/g, "").replace(/^[\s,;.]+/, "").replace(/[\s,;]+$/, "").trim()
       .replace(/^(?:and|then|also|but|so)\s+/i, "").replace(/\s+(?:and|then|with|in|at)$/i, "").trim();
   }
@@ -7526,7 +7543,8 @@ function bindShell() {
       const max = job.progress_max || 0, v = job.progress || 0;
       const pct = max ? Math.min(100, Math.round((100 * v) / max)) : 0;
       row.querySelector(".gsr-word").textContent = word(job, ph) + "…";
-      row.querySelector(".gsr-phase").textContent = PHASE_NAME[ph] || "";
+      const left = job.status === "running" && window.__etaLeft ? window.__etaLeft(job) : "";
+      row.querySelector(".gsr-phase").textContent = (PHASE_NAME[ph] || "") + (left ? " · " + left : "");
       row.querySelector(".gsr-steps").textContent = max ? ("Step " + v + " / " + max) : "";
       row.querySelector(".gsr-pct").textContent = max ? pct + "%" : "";
       const line = row.querySelector(".gsr-line");
@@ -7558,6 +7576,7 @@ function bindShell() {
       '  <div class="gs-actions">' +
       '    <button type="button" class="chip-btn danger gs-cancel hidden">Cancel</button>' +
       '    <button type="button" class="chip-btn primary gs-edit hidden">Edit this</button>' +
+      '    <button type="button" class="chip-btn gs-scenes hidden" aria-haspopup="dialog">Redo a scene</button>' +
       '    <button type="button" class="chip-btn gs-inpaint hidden">Inpaint</button>' +
       '    <button type="button" class="chip-btn gs-details hidden">Details</button>' +
       '    <a class="chip-btn gs-dl hidden" download>Save</a>' +
@@ -7581,9 +7600,12 @@ function bindShell() {
       if (String(gs.sel).startsWith("orig:")) { if (await useOriginal()) { openStage(gs.key, gs.sel); $("prompt").focus(); } return; }
       const it = gs.byId[gs.sel]; if (!it) return;
       await reuseOutput(it, "picture1");
+      if (it.media === "video") { window.setMedia("video"); window.setVideoMode("i2v"); closeStage(); $("prompt").focus(); toast("Its last frame is your start picture now. Say what happens next.", 3500); return; }
+      if (window.__manualNarrow && window.__manualNarrow()) { closeStage(); return; }     // phone in Manual: back to the board
       openStage(gs.key, gs.sel);   // stay in this thread; the next edit lands here
       $("prompt").focus();
     });
+    el.querySelector(".gs-scenes").addEventListener("click", (e) => { const it = gs.byId[gs.sel]; if (it && window.__redoScenes) window.__redoScenes(it, e.currentTarget); });
     el.querySelector(".gs-inpaint").addEventListener("click", async () => {
       if (String(gs.sel).startsWith("orig:")) {
         if (await useOriginal()) { openStage(gs.key, gs.sel); setTimeout(() => { const b = $("inpaint-pill"); if (b) b.click(); }, 200); }
@@ -7737,7 +7759,8 @@ function bindShell() {
       }
       ar = Number(frame.dataset.ar) || 1;
     } else if (it) {
-      ar = (it.width && it.height) ? it.width / it.height : 1;
+      ar = shapeOf(it) || 1;
+      setGlow("stage", it.thumb);
       el.querySelector(".gs-cap").textContent = it.prompt_user || it.prompt || "";
       ph.classList.add("hidden");
       el.querySelector(".gs-live-tag").classList.add("hidden");
@@ -7759,6 +7782,8 @@ function bindShell() {
     el.querySelector(".gs-cancel").classList.toggle("hidden", !showLive);
     ["gs-edit", "gs-dl"].forEach((c) => el.querySelector("." + c).classList.toggle("hidden", !(it || orig)));
     el.querySelector(".gs-details").classList.toggle("hidden", !it);
+    el.querySelector(".gs-edit").textContent = it && it.media === "video" ? "Carry on from the end" : "Edit this";
+    el.querySelector(".gs-scenes").classList.toggle("hidden", !(it && it.scenes && (it.scenes.texts || []).length > 1));
     el.querySelector(".gs-inpaint").classList.toggle("hidden", !((it && it.media !== "video") || orig));
     const dl = el.querySelector(".gs-dl");
     if (it) { dl.href = it.download || ("/api/download?id=" + encodeURIComponent(it.id)); }
@@ -7779,7 +7804,10 @@ function bindShell() {
     gs.open = true;
     setTop();
     $("gen-stage").classList.remove("hidden");
-    document.body.classList.add("gs-open");
+    // Manual on a wide window shows the preview inside its own panel (board.js), so the page behind stays as it is
+    const host = window.__stageHost && window.__stageHost();
+    if (host) { if ($("gen-stage").parentNode !== host) host.appendChild($("gen-stage")); }
+    else { if ($("gen-stage").parentNode !== document.body) document.body.appendChild($("gen-stage")); document.body.classList.add("gs-open"); }
     syncDockHeight();
     render();
     requestAnimationFrame(fit);
@@ -7791,6 +7819,8 @@ function bindShell() {
     document.body.classList.remove("gs-open");
     syncDockHeight();
   }
+  window.__closeStage = closeStage;
+  window.__stageOpen = () => gs.open;
   window.__openThread = (it) => { loadAll().then(() => openStage(tkey(gs.byId[it.id] || it), it.id)); };
 
   async function openForJob(id, force) {
@@ -7804,6 +7834,7 @@ function bindShell() {
 
   /* ---------------- hooks ---------------- */
   // the strip replaces the old job cards
+  ensureStrip();                                   // made now, so Manual can borrow it when it opens (board.js)
   renderJobQueue = function () {
     renderStrip();
     if (gs.open) {
@@ -7845,19 +7876,21 @@ function bindShell() {
 
   // Recent: one card per thread (newest picture), with a count; tap a thread to open it on the stage
   const baseRecent = refreshRecent;
+  window.__recentGroups = true;
   refreshRecent = async function () {
     const r = await baseRecent.apply(this, arguments);
     const row = $("recent-row");
     const items = state.recentItems || [];
     if (!row || !items.length) return r;
     await loadAll();
-    const seen = {}, groups = [];
+    const seen = {}, all = [];
     items.forEach((it) => {
       const k = tkey(gs.byId[it.id] || it);
       if (seen[k]) { seen[k].n++; return; }
       seen[k] = { it, n: 1, k };
-      groups.push(seen[k]);
+      all.push(seen[k]);
     });
+    const groups = all.slice(0, 48);
     groups.forEach((g) => { g.n = threadItems(g.k).length || g.n; });
     const shown = groups.map((g) => g.it);
     row.innerHTML = "";
@@ -7871,7 +7904,8 @@ function bindShell() {
       const img = document.createElement("img");
       img.loading = "lazy"; img.decoding = "async";
       img.alt = it.prompt_user || it.prompt || "Image";
-      if (it.width && it.height) { img.width = it.width; img.height = it.height; }
+      shapeTile(b, it, img);
+      if (i === 0) setGlow("home", it.thumb);
       img.src = it.thumb;
       thumb.appendChild(img);
       if (g.n > 1) {
@@ -7891,6 +7925,8 @@ function bindShell() {
     if (typeof decorateVideos === "function") try { decorateVideos(row, shown); } catch (e) {}
     return r;
   };
+
+  refreshRecent();
 
   // viewer: "All edits" opens the thread this picture belongs to
   const vEdit = $("viewer-edit");
@@ -8253,22 +8289,14 @@ function bindShell() {
     setTimeout(() => { syncEnginePill(); prettify(); updateFades(); }, 60);
   };
   if ($("engine-pill")) {
-    $("engine-pill").addEventListener("click", () => {
-      if (typeof openSettings === "function") openSettings();
-      setTimeout(() => {
-        const g = document.querySelector("#settings-pop .engine-group");
-        if (g) g.scrollIntoView({ block: "start" });
-        const f = $("wf-family");
-        if (f) { f.focus({ preventScroll: true }); g && g.classList.add("flash"); setTimeout(() => g && g.classList.remove("flash"), 900); }
-      }, 30);
-    });
+    $("engine-pill").addEventListener("click", () => openSettings("engine"));
   }
   ["wf-pick", "wf-family"].forEach((id) => { if ($(id)) $(id).addEventListener("change", () => setTimeout(syncEnginePill, 400)); });
 
   /* ---------- Auto / Manual settings ---------- */
   const TUNE_NOTES = {
     auto: "Auto: steps, CFG, sampler and scheduler follow the model you load (its tested settings). Unknown models use the workflow's own.",
-    manual: "Manual: your own steps, CFG, sampler and scheduler are kept for each engine, and every other setting in the workflow is listed under All workflow settings. Changing the model won't touch them.",
+    manual: "Manual: your own steps, CFG, sampler and scheduler are kept for each engine, and every part of the workflow is laid out on the board. Changing the model won't touch them.",
   };
   function syncTune() {
     const m = tuneMode();
@@ -8291,8 +8319,11 @@ function bindShell() {
     setSel("sampler_name", d.sampler_name || "euler");
     setSel("scheduler", d.scheduler || "simple");
   }
-  function setTune(m) {
+  async function setTune(m) {
     if (m === tuneMode()) return;
+    // the engine may still be loading (just switched to Video): its own steps and CFG have to be on screen first,
+    // or the last engine's numbers get saved as this one's
+    if (window.__enginePending) { try { await window.__enginePending; } catch (e) {} }
     const id = state.engine || "builtin";
     if (m === "manual") {
       // start Manual from what is on screen now, unless this engine already has your own values
@@ -8300,25 +8331,25 @@ function bindShell() {
       LS.set("cs.tune.mode", "manual");
       restoreManual(id);
       if (window.__refillWfSettings && id !== "builtin") window.__refillWfSettings();
-      toast("Manual: your settings stay as you set them");
+      
     } else {
       LS.set("cs.tune.mode", "auto");
       if (id === "builtin" || id === "none") builtinAuto();
       else if (window.__refillWfSettings) window.__refillWfSettings();
-      toast("Auto: settings follow the loaded model");
+      toast("Auto: the app picks the settings");
     }
     syncTune();
+    const c = window.__wfActive && window.__wfActive();
+    if (c && c.card.tune && c.card.tune !== tuneMode()) await applyEngine();   // this one only shows on the other side: its partner
   }
-  document.querySelectorAll("#tune-seg > button").forEach((b) => b.addEventListener("click", () => {
-    setTune(b.dataset.tune);
+  window.__setTune = setTune;
+  document.querySelectorAll("#tune-seg > button").forEach((b) => b.addEventListener("click", async () => {
+    await setTune(b.dataset.tune);
+    if (window.__boardSync) window.__boardSync(b.dataset.tune === "manual");
     if (b.dataset.tune === "manual" && window.__restoreEditLora) window.__restoreEditLora();
     if (window.__renderKnobs) window.__renderKnobs();
     if (window.__syncKreaHint) window.__syncKreaHint();
   }));
-  if ($("krea-keepface")) {
-    $("krea-keepface").checked = LS.get("cs.krea.keepface", "0") === "1";
-    $("krea-keepface").addEventListener("change", () => LS.set("cs.krea.keepface", $("krea-keepface").checked ? "1" : "0"));
-  }
   // in Manual, every change you make is remembered for the engine you're on
   TUNE_KEYS.forEach((k) => {
     const el = $(k);
@@ -8614,6 +8645,7 @@ function bindShell() {
       show("done", "Updated", "Comfy Studio was updated to " + st.version +
         (st.updated_from && st.updated_from !== st.version ? " (from " + st.updated_from + ")" : "") + ". Your library and settings are kept.",
         { notes: st.this_notes_url, later: "OK" });
+      setTimeout(() => { if (b.dataset.kind === "done") hide(); }, 9000);      // good news needs no click
       schedule(60000);
       return;
     }
@@ -8825,17 +8857,21 @@ function bindShell() {
   window.__peSysLoad = load;
 })();
 
-/* ===== Keep clothing switch v20261112r =====
-   On by default. When an edit (or a new picture that describes clothes) isn't about clothing, the server adds a
-   short "keep the clothing the same" instruction in the engine's own wording; prompts about clothing are left alone. */
+/* ===== Extra instructions v20261216 =====
+   Sentences the app can add to an edit. All off by default and never decided by the app: ticked = added, in Auto and
+   Manual alike. (New storage names on purpose: the old switches were on by default, so their saved values don't count.) */
 (function () {
-  const cb = $("keep-clothing");
-  if (!cb) return;
-  try { cb.checked = localStorage.getItem("cs.keepcloth") !== "0"; } catch (e) { cb.checked = true; }
-  cb.addEventListener("change", () => {
-    try { localStorage.setItem("cs.keepcloth", cb.checked ? "1" : "0"); } catch (e) {}
-    toast(cb.checked ? "Clothing is kept unless your prompt is about clothing" : "Clothing guard off");
+  ["keep-clothing", "only-named", "keep-quality", "krea-keepface", "person-lock"].forEach((id) => {
+    const cb = $(id);
+    if (!cb) return;
+    cb.checked = LS.get("cs.extra." + id, "0") === "1";
+    cb.addEventListener("change", () => { LS.set("cs.extra." + id, cb.checked ? "1" : "0"); count(); });
   });
+  function count() {
+    const n = document.querySelectorAll("#extra-group input:checked").length;
+    if ($("extra-count")) $("extra-count").textContent = n ? n + " on" : "";
+  }
+  count();
 })();
 
 /* ===== Auto LoRAs + LoRA search with folders v20261112s =====
@@ -9106,7 +9142,7 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       tips: ["6 steps, CFG 1 is the tuned setting; 8 steps adds a little detail.", "Up to 4 MP; use the size pill for the shape."] },
     builtin_edit: { what: "MiniMax H3 Image edit: changes a picture you add, or combines several (up to 16).",
       how: "Say the change and name pictures as <Picture 1>, <Picture 2> (Image 1, img1 and @Image1 work too). One change per run is most reliable.",
-      tips: ["Inpaint (paint an area) limits the change to that area.", "Mark labels parts of the picture so the prompt can point at them.", "Keep clothing (Settings) stops edits from changing what people wear."] },
+      tips: ["Inpaint (paint an area) limits the change to that area.", "Mark labels parts of the picture so the prompt can point at them.", "Extra instructions (Settings) can hold clothing, faces or image quality. All off unless you tick them."] },
     krea2_t2i: { what: "Krea 2 Turbo: realistic pictures with strong aesthetics.",
       how: "Natural photographic language in 1-3 rich sentences: subject, setting, light quality, texture, lens and mood. No tag lists.",
       tips: ["8 steps, CFG 1, euler / simple.", "Raw model: 28 steps, CFG 3.5 for more detail."] },
@@ -9114,7 +9150,7 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       how: "Write the edit as one short command: “Turn her to a left-facing side profile, full body.” “Change her outfit to a red raincoat.”",
       tips: ["Auto picks Identity Edit (pose, angle, new place) or General Edit (outfits, removals, background, light) from your words.",
         "Size “Original” is best for pose changes; a picked size up to 2 MP also works.",
-        "Keep face (Settings) adds a line that holds the face; full masks and helmets automatically hide the hair.",
+        "Extra instructions (Settings) can hold the face or clothing; off unless you tick them.",
         "Removals clean up best on the Raw model.",
         "Head swap: add the body picture first, then the head picture, and say “head swap” (needs the BFS Head Swap LoRA). “Body swap” puts the whole person from picture 2 in."] },
     krea2_paint: { what: "Krea 2 Paint: repaints only the area you paint with Inpaint; the rest stays pixel for pixel.",
@@ -9122,13 +9158,27 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       tips: ["Paint a little past the edges of what should change.", "8 steps, CFG 1."] },
     krea2_style: { what: "Krea 2 style from pictures: a new picture in the look of 1-2 pictures you add.",
       how: "Describe the new subject and scene; the pictures supply the style.", tips: [] },
+    ideogram46_t2i: { what: "Ideogram 4.6: design, posters and text in pictures.",
+      how: "Say the subject, setting, light and style. Put any text that must appear in double quotes, and say where it goes.",
+      tips: ["12 steps, euler.", "Enhance on Quality uses Ideogram's own Magic Prompt: best for short prompts, but it adds a few minutes."] },
+    ideogram46_edit: { what: "Ideogram 4.6 edit: one-sentence edits; what didn't change is put back from your picture.",
+      how: "One short sentence: “Change the jacket to red.” Pictures 2-4 are references.",
+      tips: ["Size Original keeps your picture's own size, and the parts that didn't change are your own pixels.",
+        "Paint limits the change to one area.", "Enhance on Quality looks at your picture and writes the full instruction; it adds a few minutes.",
+        "12 steps, euler."] },
+    ideogram46_precise: { what: "Ideogram 4.6 precise edit: one picture, one instruction.",
+      how: "One plain sentence: “Change the jacket to red.” It's sent as you type it.",
+      tips: ["Snapback puts back every part that didn't change. Switch it off for a new pose, light or look.", "Paint limits the change to one area.", "Enhance on Quality adds a few minutes."] },
+    ideogram46_multi: { what: "Ideogram 4.6 multi-reference edit: two to four pictures in one.",
+      how: "Say what comes from where: “The woman from image 1 wearing the watch from image 2, in the room from image 3.”",
+      tips: ["Picture 1 is the one being edited.", "No Snapback here: the result is meant to differ from Picture 1."] },
     klein9b_t2i: { what: "FLUX.2 Klein 9B: fast, detailed pictures.",
       how: "Concrete prose with the main subject first, then setting, light, materials, camera and style. 40-120 words. No keyword lists.", tips: [] },
     klein9b_edit: { what: "FLUX.2 Klein 9B edit: edits with one or more reference pictures.",
       how: "Describe the change and refer to the pictures as image 1, image 2.", tips: [] },
     moss_t2i: { what: "MOSS Image: reads long scene captions very closely.",
       how: "Write a full scene caption: every subject with position, clothing and pose, then the setting, light and camera.",
-      tips: ["KroMOSS / Base: 50 steps, CFG 3, euler. SFT: 25 steps, CFG 2.5. With the 8-step DMD2 LoRA: 8 steps, CFG 1.", "1-2 MP is its range."] },
+      tips: ["KroMOSS / Base: 50 steps, CFG 3, euler. SFT: 25 steps, CFG 2.5. With the 8-step DMD2 LoRA: 8 steps, CFG 1.", "Short prompts are fine: Auto understanding adds the shot, light, place and real-photo look MOSS expects.", "KroMOSS is the best pick for realistic photos.", "1-2 MP is its range."] },
     qwen21_t2i: { what: "Qwen Image 2.1: great with long prompts and text in pictures.",
       how: "One long flowing paragraph from foreground to background. Put any text that must appear in double quotes.", tips: [] },
     qwen21_edit: { what: "Qwen Image 2.1 edit: edits with up to 4 pictures.",
@@ -9137,7 +9187,7 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       how: "Say the change plainly and name the pictures (Picture 1...).", tips: ["Slower: 20 steps."] },
     h3_video: { what: "MiniMax H3 video: clips with sound from text, a start picture or references.",
       how: "Describe what happens over time: the action, how the camera moves, and the sound. For a start picture, describe the motion rather than how things look.",
-      tips: ["Reference to video: name the pictures as <Picture 1>...", "Long video joins several clips seamlessly."] },
+      tips: ["Reference to video: name the pictures as <Picture 1>...", "Scenes: each scene is its own clip, carrying on from the end of the one before. What stays the same goes in front of Scene 1."] },
     ltx23: { what: "LTX 2.3 video: image to video, text to video, first + last frame and style transitions.",
       how: "One paragraph about the motion and camera; for first + last frame, describe how the scene gets from one to the other.", tips: [] },
   };
@@ -9160,7 +9210,7 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       .map((k) => ({ prompt: "prompt", negative: "negative prompt", width: "size", seed: "seed", steps: "steps", cfg: "CFG", length: "length", models: "models" })[k]);
     return { name: c.name, what: (c.family || "This workflow") + " (uploaded): " + (TASK[c.task] || "runs your workflow") + ".",
       how: (needs.length ? "Add " + needs.join(" and ") + " with +, then write" : "Write") + " the prompt the way this model's own guide suggests.",
-      tips: ["The app controls: " + (ctl.join(", ") || "the prompt") + ".", "Settings → Manual lists every other value in the workflow.",
+      tips: ["The app controls: " + (ctl.join(", ") || "the prompt") + ".", "Manual lays out every part of the workflow on the board.",
         c.sampling_note || "Steps and CFG start at the workflow's own values."] };
   }
   const base = renderHelp;
@@ -9475,53 +9525,6 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
   if (pop) new MutationObserver(show).observe(pop, { attributes: true, attributeFilter: ["hidden", "class"] });
   window.__showPeTokens = show;
   show();
-})();
-
-
-/* ===== Keep image quality switch v20261112zh =====
-   On by default. Edits get one line (in the engine's own wording) that keeps the original picture's quality, texture,
-   colours and light; the server leaves out what the prompt itself asks to change. */
-(function () {
-  const cb = $("keep-quality");
-  if (!cb) return;
-  try { cb.checked = localStorage.getItem("cs.keepquality") !== "0"; } catch (e) { cb.checked = true; }
-  cb.addEventListener("change", () => {
-    try { localStorage.setItem("cs.keepquality", cb.checked ? "1" : "0"); } catch (e) {}
-    toast(cb.checked ? "Edits keep the original image quality" : "Image quality guard off");
-  });
-})();
-
-
-/* ===== Auto decides the prompt helpers v20261112zj =====
-   Auto: Keep clothing / Keep image quality / Keep face are chosen for each instruction by the server (a removal
-   gets nothing extra, a face edit doesn't lock the face, everything else gets them). Manual: the ticks apply.
-   In Auto the ticks are shown greyed with a note, so it's clear they aren't what decides. */
-(function () {
-  const groups = ["keep-cloth-group", "keep-quality-group", "krea-keepface-group"];
-  function sync() {
-    const auto = tuneMode() === "auto";
-    groups.forEach((id) => {
-      const g = $(id);
-      if (!g) return;
-      g.querySelectorAll("input[type=checkbox]").forEach((cb) => { cb.disabled = auto; });
-      g.classList.toggle("auto-decides", auto);
-      let n = g.querySelector(".auto-note");
-      if (!n) {
-        n = document.createElement("p");
-        n.className = "pop-note auto-note";
-        n.textContent = "Auto: chosen for each instruction (a removal gets nothing extra; a face edit doesn't lock the face). Switch to Manual to set it yourself.";
-        const label = g.querySelector(".check-row");
-        if (label && label.nextSibling) g.insertBefore(n, label.nextSibling); else g.appendChild(n);
-      }
-      n.classList.toggle("hidden", !auto);
-    });
-  }
-  document.querySelectorAll("#tune-seg button").forEach((b) => b.addEventListener("click", () => setTimeout(sync, 0)));
-  const pop = $("settings-pop");
-  if (pop) new MutationObserver(() => { if (!pop.hidden && !pop.classList.contains("hidden")) sync(); })
-    .observe(pop, { attributes: true, attributeFilter: ["hidden", "class"] });
-  window.__syncAutoGuards = sync;
-  sync();
 })();
 
 
@@ -10551,4 +10554,67 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
   }
   document.querySelectorAll("#tune-seg > button").forEach((b) => b.addEventListener("click", () => setTimeout(applyOwn, 120)));
   setTimeout(applyOwn, 1200);
+})();
+
+/* ===== More detail (Krea 2, text to image) v20261217a =====
+   A switch in the Size panel, off until you turn it on. The picture is drawn smaller, enlarged 1.5x and gone over once
+   more; the recipe and the sizes are in more_detail.py. Shown only for an engine it works with. */
+(function () {
+  const row = $("md-row"), box = $("more-detail"), note = $("md-note");
+  if (!row || !box) return;
+  const card = () => (state.media === "image" && state.mode === "t2i" && tuneMode() === "auto" && window.__engineCard && window.__engineCard()) || null;
+  window.__moreDetail = () => { const c = card(); return !!(state.moreDetail && c && c.more_detail === "ready"); };
+  let last = null;
+  function sync() {
+    const c = card(), has = c && c.more_detail, on = window.__moreDetail();
+    row.classList.toggle("hidden", !has);
+    box.disabled = has !== "ready";
+    box.checked = on;
+    note.textContent = has === "ready" ? "Goes over the picture a second time for finer texture. Takes longer." : "Restart ComfyUI once to load the add-on this needs.";
+    $("res-trigger").classList.toggle("is-on", on);
+    if (last !== null && last !== on) scheduleOutputSize();
+    last = on;
+  }
+  box.addEventListener("change", () => { state.moreDetail = box.checked; sync(); });
+  // ComfyUI may have been restarted since the engine was picked: ask again when the panel opens
+  $("res-trigger").addEventListener("click", async () => {
+    const c = card();
+    if (!c || c.more_detail !== "restart") return;
+    try { const d = await api("/api/workflow?id=" + encodeURIComponent(c.id)); c.more_detail = (d.card || {}).more_detail; } catch (e) { return; }
+    sync();
+  });
+  setInterval(sync, 700);      // engine, mode and Auto/Manual change in many places
+  sync();
+})();
+
+/* ===== Consistency boost v20261217e =====
+   One switch (Size panel, on until you turn it off) for the helper LoRAs in consistency.py. The server picks the helper
+   from the request; this only says whether it may. Shown in Auto, for the engines that have a helper. */
+(function () {
+  const rows = [...document.querySelectorAll(".cb-row")];
+  if (!rows.length) return;
+  const NOTE = {
+    builtin: "Keeps people, clothes and colours closer to your picture, and the picture still when you extend it.",
+    qwen21_edit: "Keeps the rest of your picture in place, and restores old photos more faithfully.",
+    moss_t2i: "Removes the faint stripes MOSS SFT can leave in skies and plain walls.",
+    long: "Stops faces getting harsher from clip to clip.",
+  };
+  function kind() {
+    if (tuneMode() !== "auto") return "";
+    const c = (window.__engineCard && window.__engineCard()) || null;
+    if (c) return c.consistency ? (/^h3_long_/.test(c.id) ? "long" : c.id) : "";
+    return state.media === "image" && state.mode === "edit" ? "builtin" : "";
+  }
+  window.__consistency = () => !!(state.consistency && kind());
+  function sync() {
+    const k = kind();
+    rows.forEach((row) => {
+      row.classList.toggle("hidden", !k);
+      row.querySelector("input").checked = !!state.consistency;
+      row.querySelector("small").textContent = NOTE[k] || "";
+    });
+  }
+  rows.forEach((row) => row.querySelector("input").addEventListener("change", (e) => { state.consistency = e.target.checked; sync(); }));
+  setInterval(sync, 700);      // engine, mode and Auto/Manual change in many places
+  sync();
 })();

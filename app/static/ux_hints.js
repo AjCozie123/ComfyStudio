@@ -8,7 +8,7 @@
   const el = (id) => document.getElementById(id);
 
   const TIPS = {
-    "engine-pill": "Engine: which AI model makes your picture or video. Tap to switch. Auto = the app picks the settings.",
+    "engine-pill": "Engine: which AI model makes your picture or video. Tap to switch engine or model. Auto = the app picks the settings.",
     "res-trigger": "Shape and size of the picture. Bigger = sharper but slower.",
     "vsize-pill": "Shape and quality (resolution) of the video.",
     "vlen-pill": "How long the video is.",
@@ -22,7 +22,7 @@
     "seed-pill": "Seed: Random gives a new result each time. Fix a number to repeat a result.",
     "help-pill": "Help: what each pill does and tips for your current engine.",
     "add-images": "Add pictures: from your Library, your PC or your phone. The first one is Picture 1 (the one edited).",
-    "settings-gear": "Settings: engine, Auto or Manual, steps and the finer controls.",
+    "settings-gear": "Settings: steps, Auto understanding, extra instructions, memory and updates.",
     "generate": "Generate (Enter). You can send more while one is running; they wait in a queue.",
     "prompt-clear": "Empty the prompt box (Undo brings it back).",
     "status": "ComfyUI connection: green = ready. If it's red, press Start.",
@@ -100,6 +100,7 @@
     else if (n >= 2) ta.placeholder = "Say what to do with your pictures, e.g. “" + pick(EX.edit2) + "”";
     else if (n === 1) ta.placeholder = "Say what to change in Picture 1, e.g. “" + pick(EX.edit1) + "”";
     else ta.placeholder = "Add a picture with + first, then say what to change";
+    if (!ta.value && ta._hint !== ta.placeholder && typeof autoGrow === "function") { ta._hint = ta.placeholder; autoGrow(); }   // a longer hint gets its second line
     return true;
   }
   function hookPlaceholder() {

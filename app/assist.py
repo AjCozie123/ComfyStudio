@@ -10,6 +10,8 @@ import re
 
 import camera as CAMERA
 import appearance as APPEARANCE
+import craft as CRAFT
+import plain as PLAIN
 
 ROLES = ("auto", "subject", "clothing", "accessory", "object", "style", "background")
 EDIT_KINDS = ("edit", "ref")
@@ -133,7 +135,7 @@ def _slot_windows(prompt: str, slot: int) -> list:
     text = prompt or ""
     n = int(slot)
     pat = re.compile(
-        r"(?:<picture\s*%d>|@?(?:picture|image|pic)\s*%d)\b" % (n, n),
+        r"(?:<picture\s*%d>|@?(?:picture|image|pic)\s*%d(?!\d))" % (n, n),      # no \b after ">": it never matched
         re.I,
     )
     windows = []
@@ -219,17 +221,27 @@ def infer_roles(prompt: str, roles: list, ref_mode: bool = False) -> list:
         wins = _slot_windows(text, i + 1)
         if not wins:
             continue
+        # "picture 2 is the car": said outright, nothing to work out
+        told = re.search(r"(?:<picture\s*%d>|@?(?:picture|image|pic)\s*%d(?!\d))\s*(?:is|=|:|shows)\s*(?:of\s+)?((?:the|an?|my|her|his|our)\s+[A-Za-z' -]{2,40}?)(?=[,.;!?\n]|\s+(?:and|who|that|with)\b|$)" % (i + 1, i + 1), text, re.I)
+        if told:
+            s = _role_score(told.group(1))
+            k = max(s, key=lambda r: s[r])
+            out[i] = k if s[k] > 0 else ("subject" if CRAFT.kind(told.group(1)) == "person" else "background" if CRAFT.kind(told.group(1)) == "place" else "object")
+            continue
         # Words immediately before "from/in Picture N" are the strongest cue
         # ("the woman from picture 2" vs trailing "wearing the dress...").
         attach = []
         pat = re.compile(
-            r"([A-Za-z][A-Za-z\s]{0,40}?)\s+(?:from|in|on|of)\s+(?:<picture\s*%d>|@?(?:picture|image|pic)\s*%d)\b"
+            r"([A-Za-z][A-Za-z\s]{0,40}?)\s+(?:from|in|on|of)\s+(?:<picture\s*%d>|@?(?:picture|image|pic)\s*%d(?!\d))"
             % (i + 1, i + 1),
             re.I,
         )
         attach = pat.findall(text)
-        scored_text = " ".join(attach) if attach else " ".join(wins)
-        scores = _role_score(scored_text)
+        # the words right before the picture say it best ("the woman wearing THE HAT from picture 2")
+        near = " ".join(" ".join(a.split()[-3:]) for a in attach)
+        scores = _role_score(near) if near else {}
+        if not any(scores.values()):
+            scores = _role_score(" ".join(attach) if attach else " ".join(wins))
         best = max(scores, key=lambda r: scores[r])
         if scores[best] > 0:
             out[i] = best
@@ -820,7 +832,7 @@ def character_sheet_appendix(n_images: int, layout=None, appearances=None) -> st
 _WHO = r"(?:the |her |his |their |this |that )?(?:person|woman|man|girl|guy|lady|boy|model|subject|character|people|one|her|him|them)"
 _PIC = r"(?:<\s*picture\s*\d\s*>|@?(?:picture|image|photo|pic|img)\s*\d)"
 _SWAP_HEAD = re.compile(
-    r"\bhead[- ]?swap\w*|\bswap\w* (?:the |their |her |his )?heads?\b|\breplace\w* (?:the |her |his |their )?head\b|\b(?:switch|swap)\w* (?:the |her |his |their )?head (?:with|for)\b"
+    r"\bhead[- ]?swap\w*|\bswap\w* (?:the |their |her |his )?heads?\b|\breplace\w* (?:the |her |his |their )?head\b|\b(?:switch|swap)\w* (?:the |her |his |their )?(?:(?:the )?" + _PIC + r"'?s? )?head (?:with|for)\b"
     r"|\b(?:put|use|give|place|paste|transfer|copy)\w* (?:the |her |his |their )?(?:" + _PIC + r"'?s? )?head (?:of|from|in|onto|on)\b"
     r"|\bhead (?:of|from) (?:the )?(?:" + _PIC + r"|person|woman|man|girl|guy)"
     r"|\b(?:use|put|give|take|paste|copy)\w* (?:the )?" + _PIC + r"'?s? head\b", re.I)
@@ -1113,7 +1125,7 @@ def _multipanel_appendix(intent: str, n: int, layout=None, appearances=None) -> 
 
 
 def _appendix_for(intent: str, resolved: list, ref_mode: bool, skip_preserve: bool, layout=None, appearances=None,
-                  prompt: str = "") -> str:
+                  prompt: str = "", family: str = "") -> str:
     parts = []
     n = len(resolved)
     base = picture_tag(1) if n else "<Picture 1>"
@@ -1131,13 +1143,38 @@ def _appendix_for(intent: str, resolved: list, ref_mode: bool, skip_preserve: bo
                 "focus and grain of %s, with makeup and expression that suit this casual photo, not %s's studio "
                 "makeup or posed smile." % (intent, base, base, what, ref,
                                             " and hair" if intent == "head_swap" else "", base, base, base, ref))
+    if intent in ("head_swap", "face_swap") and family == "qwen21_edit":
+        return ("head_swap: start with %s as the base image. %s supplies only the head identity and hair. "
+                "Remove the head from %s completely and replace it with the head from %s, strictly preserving the hair, "
+                "hairline, eye colour and nose structure of %s. The new head must clearly match %s's facial proportions "
+                "- brow, cheekbones, nose, lips, jaw and chin - and must not keep %s's facial shape. The new head takes "
+                "its skin from %s: the same tone, undertone, texture, pores, freckles, marks, grain, colour cast and "
+                "level of detail. Do not copy %s's skin texture, lighting or clothing. The facial expression, eye "
+                "direction and head rotation stay exactly as in %s, completely unchanged from %s. Keep the body, "
+                "clothing, pose, framing, lighting and background of %s intact."
+                % (base, ref, base, ref, ref, ref, base, base, ref, base, base, base))
     if intent == "head_swap":
+        if family == "minimax_h3_image":
+            return ("head_swap: start with %s as the base image. %s supplies only the head identity and hair. Remove the head from %s "
+                    "completely and replace it with the head from %s, strictly preserving the hair, hairline, eye colour and nose "
+                    "structure of %s. The new head takes its skin from %s: the same tone, undertone, texture, pores, freckles, marks, "
+                    "grain, focus, colour cast and level of detail. Do not copy %s's skin texture, lighting, background or clothing. "
+                    "Copy the eye direction, head rotation and micro-expressions from %s. Keep the body, clothing, pose, framing, "
+                    "lighting and background of %s intact."
+                    % (base, ref, base, ref, ref, base, ref, base, base))
         return ("head_swap: start with %s as the base image, keeping its lighting, environment, and background. "
                 "Remove the head from %s completely and replace it with the head from %s, strictly preserving the hair, "
                 "eye color, and nose structure of %s. Copy the eye direction, head rotation, and micro-expressions from %s. "
                 "Match the skin tone and lighting of %s. Keep the body, clothing, pose, framing, and background of %s "
                 "intact." % (base, base, ref, ref, base, base, base))
     if intent == "face_swap":
+        if family == "minimax_h3_image":
+            return ("face_swap: start with %s as the base image. %s supplies only the facial identity. Replace only the face of the "
+                    "person in %s with the face from %s, preserving the identity, facial features, eye colour and nose structure of %s. "
+                    "The new face takes its skin from %s: the same tone, undertone, texture, pores, freckles, marks, grain, focus, "
+                    "colour cast and level of detail. Do not copy %s's skin texture, lighting, background or clothing. Keep the hair, "
+                    "head shape, eye direction, head rotation, expression, body, clothing, pose, lighting and background of %s unchanged."
+                    % (base, ref, base, ref, ref, base, ref, base))
         return ("face_swap: start with %s as the base image. Replace only the face of the person in %s with the face from %s, "
                 "preserving the identity, facial features, eye color, and nose structure of %s and matching the skin tone. "
                 "Keep the hair, head shape, eye direction, head rotation, expression, body, clothing, pose, lighting, and "
@@ -1372,20 +1409,34 @@ def _appendix_for(intent: str, resolved: list, ref_mode: bool, skip_preserve: bo
     return " ".join(parts)
 
 
+# edits whose meaning is in the words themselves (the others have their own full instruction: swaps, sheets, restore ...)
+PLAIN_EDITS = frozenset({"edit_single", "generic_multi", "remove_object", "background_change", "relight", "recolor", "outpaint",
+                         "subject_into_environment", "accessory_add", "object_insert"})
+
+
 def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
                         ref_mode: bool = False, enabled: bool = True,
                         camera=None, mode: str = "",
                         aspect=None, width=None, height=None, resolution=None,
-                        appearances=None) -> dict:
+                        appearances=None, style="", plain=True, family="") -> dict:
     """Return a structured result. If disabled or nothing to add, prompt == user prompt.
 
     `camera` is an optional {category: option_id} map. Camera notes are appended
     after Auto understanding, for Edit, Reference, or T2I.
+    `style` "krea_edit" = one plain instruction (that engine was trained on them): a single short note, no keep lists.
+    plain=False (Manual): the words are sent as typed, with only the picture notes.
     """
-    user = (user_prompt or "").strip()
+    user = raw = (user_prompt or "").strip()
     n = int(n_images or 0)
     if isinstance(image_roles, list) and n == 0:
         n = len(image_roles)
+    # what the words mean (plain.py): slips fixed, the actions / pose / framing / place / clothes they ask for
+    said, extra = None, []
+    if CRAFT.hands_off(user):
+        plain = False
+    if enabled and user and plain:
+        said = PLAIN.read(user, n, ("ref" if ref_mode else "edit") if n else "t2i")
+        user = said["clean"]
     roles_in = normalize_roles(image_roles, n, ref_mode=ref_mode)
     resolved = infer_roles(user, roles_in, ref_mode=ref_mode) if n else []
     camera_mode = (mode or ("ref" if ref_mode else ("edit" if n else "t2i"))).strip().lower()
@@ -1401,6 +1452,18 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
     if not user:
         skipped = "empty"
         intent = "none"
+    elif said and style == "krea_edit":
+        intent = classify_intent(user, roles_in, ref_mode=ref_mode) if n else "none"
+        appendix = PLAIN.short_note(said) if intent in PLAIN_EDITS else ""
+        if intent in PLAIN_EDITS and not appendix:
+            extra = CRAFT.wishes(user, 1)
+            appendix = extra[0][0] if extra else (CRAFT.placed(user, short=True) if n <= 1 else "")
+    elif said and n <= 0:
+        # a new picture: what the words imply, what a vague wish looks like, then the shot / light / finish left out
+        extra = CRAFT.wishes(user)
+        looks = [s for s, _l in extra]
+        appendix = " ".join(x for x in [PLAIN.new_notes(said)] + looks + ([] if looks and family != "moss" else [CRAFT.finish(user, family or "generic", camera=bool(camera), looks=bool(looks))]) if x)
+        skipped = "" if appendix else "no_images"
     elif not enabled:
         skipped = "off"
         intent = "none" if n <= 0 else ("compose_references" if ref_mode else ("edit_single" if n <= 1 else "generic_multi"))
@@ -1419,7 +1482,45 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
         skip = already_has_preservation(user) and intent not in (("compose_references",) + tuple(MULTIPANEL_INTENTS)
                                                                  + SWAP_LEAD_INTENTS + ("clothing_transfer",))
         appendix = _norm(_appendix_for(intent, resolved, ref_mode=ref_mode, skip_preserve=skip, layout=layout,
-                                       appearances=appearances, prompt=user))
+                                       appearances=appearances, prompt=user, family=family))
+        part = PLAIN.borrow(user) if said and n > 1 and not ref_mode and intent in ("generic_multi", "style_transfer", "object_insert",
+                                                                             "accessory_add", "subject_swap", "relight", "subject_into_environment") else None
+        if part:                         # only the hair / makeup / pose / light comes from the other picture, not the person
+            intent, appendix = "part_transfer", part[2]
+            resolved = [("%s reference" % part[0]) if i + 1 == part[1] else x for i, x in enumerate(resolved)]
+            said["labels"].insert(0, "only the %s from picture %d" % ({"light": "light and colours"}.get(part[0], part[0]), part[1]))
+        # the words change the pose, the framing, the place or several things at once: "keep the rest unchanged" would
+        # argue with them, so the notes say what follows from the words and keep only what they don't touch
+        if said and intent in PLAIN_EDITS and not ref_mode:
+            multi = n > 1 and intent not in ("edit_single", "outpaint", "remove_object", "background_change", "relight", "recolor")
+            own = intent in ("background_change", "relight", "recolor", "outpaint")       # their own line says more
+            if own and not ((said["expr"] or said["hair"] or said["body"]) and intent in ("outpaint", "relight")) and not (said["actions"] or said["pose"] or said["facing"] or said["wear"] or (said["frame"] and not (intent == "outpaint" and said["frame"] == "wide")) or said["removed"]):
+                notes = ""
+            else:
+                notes = PLAIN.edit_notes(said, picture_tag(1), keep=not multi and not skip)
+            if notes and multi:
+                appendix = _norm(" ".join([notes] + [appendix]))
+            elif notes:
+                extra = [_role_line(i, r, appearances) for i, r in _ref_list(resolved, False)] if n > 1 else []
+                appendix = _norm(" ".join([notes] + extra))
+            elif intent in ("relight", "outpaint") and (said["expr"] or said["hair"] or said["body"]):
+                # "make it night and make her smile": "change ONLY the lighting" would forbid the smile
+                appendix = ("The new light reaches everything in the picture. " if intent == "relight" else "") + \
+                    "Make every change the words ask for and keep the rest of <Picture 1> the same."
+        if said and said["light"] and intent == "subject_into_environment" and re.search(r"\b(?:make|turn|change|set)\b[^.]*\b(?:night|day|sunset|sunrise|dusk|dawn|morning|evening|dark|raining|snowing|foggy)\b", user, re.I):
+            # "put her next to him and make it night": matching the old light would argue with it
+            appendix = appendix.replace("Match the lighting, perspective", "Match the perspective").replace(
+                "Keep the rest of <Picture 1> unchanged except for the requested edit.", "The new light falls on everyone and everything. Keep the rest of <Picture 1> the same.")
+        if said and intent in PLAIN_EDITS and not ref_mode:
+            extra = CRAFT.wishes(user)
+            if extra and intent == "edit_single":       # a wish is about the whole picture: "the rest unchanged" would argue with it
+                appendix = re.sub(r"Keep the rest of (<Picture 1>) unchanged except for the requested edit\.",
+                                  r"Everything else in \1, including every person and object, stays the same.", appendix)
+            scene = CRAFT.whole_scene(user) if intent == "edit_single" and n <= 1 and not extra else ""
+            if scene and "unchanged except for the requested edit" in appendix:
+                appendix = scene
+            own = [s for s, _l in extra] + ([CRAFT.placed(user)] if n <= 1 else [])
+            appendix = _norm(" ".join(x for x in own + [appendix] if x))
         if appendix and appendix.lower() in user.lower():
             appendix = ""
             skip = True
@@ -1433,12 +1534,16 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
         body = appendix + "\n\n" + user.rstrip()        # the swap instruction first, the user's own words after
     else:
         body = user if not appendix else (user.rstrip() + "\n\n" + appendix)
+        if said and n <= 0 and appendix:          # a new picture reads best as one flowing paragraph
+            u = user.rstrip()
+            body = u[:1].upper() + u[1:] + ("" if u.endswith((".", "!", "?", '."')) else ".") + " " + appendix
     cam = CAMERA.apply_camera(body, camera, mode=camera_mode)
     final = cam["prompt"]
     return {
         "enabled": bool(enabled) and n > 0 and bool(user),
         "prompt": final,
-        "prompt_user": user,
+        "prompt_user": raw,
+        "read": ((said or {}).get("labels") or []) + [l for _s, l in extra],
         "appended": appendix,
         "intent": intent,
         "roles": resolved,
@@ -1535,7 +1640,9 @@ def pe_system_addon(assist_info: dict) -> str:
     if not ref_mode:
         lines.append(
             "- Match lighting, perspective, scale and shadows of <Picture 1> when integrating references. "
-            "Keep the rest of <Picture 1> unchanged except for the requested edit and its necessary consequences."
+            + ("Everything the user asks for changes (pose, framing, place and clothes included); keep the rest of <Picture 1>."
+               if info.get("read") else
+               "Keep the rest of <Picture 1> unchanged except for the requested edit and its necessary consequences.")
         )
     else:
         lines.append("- Preserve each referenced item's exact design and details in the new scene.")
@@ -1582,7 +1689,7 @@ def pe_task_addon(assist_info, **_kwargs):
     return pe_task_prefix(assist_info if isinstance(assist_info, dict) else {})
 
 
-def swap_note(intent: str, prompt: str, n_images: int) -> str:
+def swap_note(intent: str, prompt: str, n_images: int, family: str = "minimax_h3_image") -> str:
     """The swap wording for one head / face swap, for when Auto understanding is off."""
     resolved = ["base"] + ["subject"] * max(1, int(n_images or 2) - 1)
-    return _appendix_for(intent, resolved, False, False, prompt=prompt)
+    return _appendix_for(intent, resolved, False, False, prompt=prompt, family=family)

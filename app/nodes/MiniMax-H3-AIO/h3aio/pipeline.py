@@ -296,10 +296,21 @@ class Run:
 
     # ---------------- model ----------------
 
-    def build_model(self):
+    def _later_lora(self):
+        """The optional LoRA for clips that continue another clip (Speed & Quality: later_clips_lora), or None."""
+        name, strength = self.s.get("later_clips_lora") or "None", float(self.s.get("later_clips_lora_strength", 0.5))
+        return (name, strength) if name != "None" and strength else None
+
+    def build_model(self, continues=False):
+        """continues: for clips that carry on from another clip - the same model plus the later-clips LoRA, which its
+        maker loads before the turbo and never on a first clip."""
         s = self.s
-        models.ram_guard(models.file_size("diffusion_models", self.unet), "the video model", self.notes)
+        if not (continues and self.long and self.kind != "extend"):      # already loaded for clip 1 then
+            models.ram_guard(models.file_size("diffusion_models", self.unet), "the video model", self.notes)
         model = models.video_model(self.unet)
+        later = self._later_lora() if continues else None
+        if later:
+            model = engine.call1("LoraLoaderModelOnly", model=model, lora_name=later[0], strength_model=later[1])
         if s["speed_lora"] and s["speed_lora_name"] != "None" and s["speed_lora_strength"] != 0:
             strength = s["speed_lora_strength"]
             if self.kind == "inpaint" and strength > 0.7:
@@ -442,7 +453,7 @@ class Run:
         positives, neg_main, neg_ext = self.encode_all(prompts)
         mm.throw_exception_if_processing_interrupted()
 
-        stage1_model, refine_model = self.build_model()
+        stage1_model, refine_model = self.build_model(continues=first_is_extension)
         vae = models.vae(s["video_vae"])
         avae = models.vae(s["audio_vae"])
         self.note(f"{self.mode}: {self.w}x{self.h}" + (f" (drafted at {self.dw}x{self.dh})" if self.two_stage else "")
@@ -452,6 +463,11 @@ class Run:
         for i, positive in enumerate(positives):
             mm.throw_exception_if_processing_interrupted()
             first_clip = i == 0
+            if i == 1 and not first_is_extension and self._later_lora():
+                seen = len(self.notes)
+                stage1_model, refine_model = self.build_model(continues=True)
+                del self.notes[seen:]                    # the same notes as for clip 1
+                self.note(f"clips 2+ use {self._later_lora()[0]} at {self._later_lora()[1]}")
             seed = s["seed"] + i * 1000
             negative = neg_main if first_clip else neg_ext
             if first_clip and not first_is_extension:

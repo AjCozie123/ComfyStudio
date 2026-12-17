@@ -1,6 +1,272 @@
 {
-  "note": "What's new in Comfy Studio. Shown on the News page and as 'New' pop-ups (each id once per browser). Newest first. kind: workflow | feature | fix. try: swap | create | edit | workflows:<card id> | guide:<section id>.",
+  "note": "What's new in Comfy Studio. Shown on the News page and as 'New' pop-ups (each id once per browser). Newest first. kind: workflow | feature | fix. try: swap | create | edit | workflows:<card id> | guide:<section id>. spotlight = the 'Try something new' cards on Create: workflow (card id), title, line, ask (an example, only put in an empty box).",
+  "spotlight": [
+    {
+      "id": "spot-ideogram46-precise",
+      "workflow": "ideogram46_edit",
+      "title": "Change one thing, keep the rest",
+      "line": "Say one change in plain words. Every part you didn't mention is put back from your own photo.",
+      "ask": "change the jacket to red"
+    },
+    {
+      "id": "spot-moss",
+      "workflow": "moss_t2i",
+      "title": "Describe a whole scene",
+      "line": "Follows long descriptions closely: who, where, the light and the little details.",
+      "ask": "a fisherman mending a net on a wooden pier at dawn, mist over the water, a small dog asleep beside him"
+    },
+    {
+      "id": "spot-scenes",
+      "workflow": "h3_t2v",
+      "title": "A video, scene by scene",
+      "line": "Write one sentence for each scene and the video follows them in order.",
+      "ask": "A paper boat floats down a rainy street. It slides under a bridge. A child picks it up and smiles."
+    }
+  ],
   "items": [
+    {
+      "id": "ideogram46-v1",
+      "version": "0.2.69",
+      "date": "2026-12-17",
+      "kind": "workflow",
+      "title": "Ideogram 4.6: edit by saying one thing",
+      "workflow": "ideogram46_edit",
+      "summary": "New pictures, precise edits, several pictures together and painted areas. In Automatic it's one engine that picks the way from your words and pictures; parts you didn't ask to change are put back from your photo.",
+      "where": "Create → the engine pill → Ideogram.",
+      "how": [
+        "Pick Ideogram and add a photo with +.",
+        "Say one change, like 'change the jacket to red'.",
+        "Add more pictures to use something from them: 'put the hat from picture 2 on her'."
+      ],
+      "auto": "Smart Edit reads short requests at once. Enhance stays off unless you turn it on; Quality is Ideogram's own Magic Prompt and takes a few minutes.",
+      "manual": "Precise edit and Multi-reference edit are separate workflows, with every setting on the board.",
+      "try": "engine:ideogram46_edit",
+      "try_label": "Try it"
+    },
+    {
+      "id": "swap-identity-pair-v1",
+      "version": "0.2.69",
+      "date": "2026-12-17",
+      "kind": "fix",
+      "title": "Stronger head swaps on Qwen 2.1",
+      "summary": "Automatic now uses the Mayradai Qwen 2.1 ID pair for face/head swaps: the donor supplies the face and hair identity, while skin, expression, body and scene stay from Picture 1. Closer likeness, BFS remains the fallback.",
+      "where": "Create -> Edit in Automatic, with two pictures.",
+      "how": [
+        "Add the body photo as Picture 1 and the head photo as Picture 2.",
+        "Say 'swap her head with the head from picture 2'.",
+        "Check the Will also send line shows the Mayradai pair."
+      ],
+      "auto": "On with Auto understanding on Qwen Image 2.1. Other models keep BFS or their old wording.",
+      "manual": "Not changed.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "face-skin-v1",
+      "version": "0.2.68",
+      "date": "2026-12-16",
+      "kind": "fix",
+      "title": "Face swaps keep the body's own skin",
+      "summary": "When Automatic detects a face or head swap, Picture 2 now supplies the identity only. The new face takes its skin tone, texture, pores, marks, grain and colour cast from Picture 1, so it belongs to the body and photo it goes into. Short forms like 'swap the face ... in img1 with ... img2' are recognised.",
+      "where": "Create → Edit in Automatic, with two pictures.",
+      "how": [
+        "Add the full-body photo as Picture 1 and the face photo as Picture 2.",
+        "Say 'swap her face with the face from pic 2'.",
+        "Check the Will also send line: Picture 2 identity only, skin from Picture 1."
+      ],
+      "auto": "On with Auto understanding. Other models keep their old wording.",
+      "manual": "Not changed.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "adult-vocab-v1",
+      "version": "0.2.67",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Automatic reads bedroom and camera words",
+      "summary": "Automatic now understands porn and amateur wording, the main sex acts, positions and styles, lingerie, facial expressions and ordinary body types. It also reads camera shorthand such as OTS, birds eye and tilted angle. Ordinary uses of the same words stay as typed.",
+      "where": "Create in Automatic, for pictures, edits and videos.",
+      "how": [
+        "Type it how you say it: 'porno', 'amature couple', 'a blow job', 'in mish', 'fishnets', 'a lip bite', 'pear shaped woman'.",
+        "Camera shorthand works too: 'an ots shot', 'a birds eye view', 'a tilted angle'.",
+        "Body words only change with a person: 'a pear shaped woman', not a pear on a table."
+      ],
+      "auto": "On with Auto understanding. Quotes, signs and spoken lines are left as typed.",
+      "manual": "Not changed.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "auto-fixes-v1",
+      "version": "0.2.66",
+      "date": "2026-12-16",
+      "kind": "fix",
+      "title": "Automatic understands more",
+      "summary": "Kids, characters and everyday jobs are recognised, picture 2 can be a car or a place, long videos keep the action going, and Enhance can't add music you didn't ask for.",
+      "where": "Create in Automatic.",
+      "how": [
+        "Say what each picture is: 'pic 1 is the man, pic 2 is the car'.",
+        "Say 'same person sat in a cafe' for a new photo of them."
+      ],
+      "auto": "Always on.",
+      "manual": "Not changed.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "any-words-v1",
+      "version": "0.2.65",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Slang, typos and short prompts",
+      "summary": "Automatic reads slang, text-speak and misspelt words, then fills in the shot, light and finish a short prompt leaves out, written the way each model likes it. Videos only get music when you ask for it.",
+      "where": "Create in Automatic, for pictures, edits and videos.",
+      "how": [
+        "Type it any way it comes out: 'gurl sittin on da beach wiv her doggo'.",
+        "Simple wishes work too: 'make it pop', 'make it cosy', 'less AI'.",
+        "Want music in a video? Say so: 'with jazz music'. Otherwise there is none."
+      ],
+      "auto": "On with Auto understanding. A prompt you wrote in full is left as it is.",
+      "manual": "Not used: your words go in as you typed them.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "plain-words-v1",
+      "version": "0.2.64",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Just type it",
+      "summary": "Every model now gets your words worked out first: the pose, what the hands do, full body, clothes, the place, sounds. Typing slips and run-on sentences are fine.",
+      "where": "Create, for pictures, edits and videos.",
+      "how": [
+        "Type it how you would say it: 'she is drinking a coffee instead of holding the baby'.",
+        "The Understood line under the prompt shows what was picked up. Open it to read what is sent."
+      ],
+      "auto": "Always on. Turn it off with Auto understanding.",
+      "manual": "Works as before: your words go in as you typed them.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "look-v1",
+      "version": "0.2.63",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "A new look",
+      "summary": "Pictures come first: bigger, in even rows, newest at the top left. The box you type in and its settings are one panel, and the light behind a picture comes from the picture itself.",
+      "where": "Everywhere.",
+      "how": [
+        "Open the Library: pictures are grouped by day.",
+        "Open any picture: Edit this is the first button."
+      ],
+      "auto": "The settings sit in one line under your prompt.",
+      "manual": "Your prompt is step 1. Settings that are right as they come are folded away.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "shapes-fix-v1",
+      "version": "0.2.63",
+      "date": "2026-12-16",
+      "kind": "fix",
+      "title": "Pictures in their true shape",
+      "summary": "Older pictures could open in a square frame, Recent could show every edit separately after starting, and videos there had no Video label. All three are fixed.",
+      "where": "Create and Library.",
+      "how": [],
+      "auto": "",
+      "manual": "",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "redo-scene-v1",
+      "version": "0.2.62",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Redo one scene of a video",
+      "summary": "If one scene of a MiniMax video came out wrong, change its words and make it again from there. The scenes before it are kept.",
+      "where": "Open a finished video with scenes, then Redo a scene.",
+      "how": [
+        "Make a video with two or more scenes.",
+        "Open it and press Redo a scene.",
+        "Change the words of a scene and press Redo. The scenes after it are made again too."
+      ],
+      "auto": "Works on any video made clip by clip from now on.",
+      "manual": "The same button, in the result panel.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "tidy-v1",
+      "version": "0.2.62",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Easier to use in Auto and Manual",
+      "summary": "Image and Video keep their own prompts, every pill is visible, and you see about how long a run takes once you've done one. Manual counts its steps across, uses plain names and only offers workflows that can run.",
+      "where": "Create, in Auto and Manual.",
+      "how": [
+        "Type a prompt in Image, then switch to Video: each side remembers its own."
+      ],
+      "auto": "Carry on from the end: a finished video's last frame becomes your next start picture.",
+      "manual": "Settings a job doesn't use are folded away at the bottom.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "board-v1",
+      "version": "0.2.61",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Manual is a full screen of its own",
+      "summary": "Manual no longer has the chat box. Your image and video workflows are on the left, the chosen one is laid out in numbered boxes with a short note on each part, and the result and Generate are on the right.",
+      "where": "Tap Auto on the engine pill, or Settings, Manual. The Auto / Manual switch at the top left takes you back.",
+      "how": [
+        "Pick any image or video workflow on the left (a list at the top on your phone).",
+        "Go through the numbered steps and change anything you like. Changed values say so.",
+        "Press Generate. The result shows on the right."
+      ],
+      "auto": "Nothing to set: the app picks everything.",
+      "manual": "Every setting of every workflow, uploaded ones too.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "scenes-v1",
+      "version": "0.2.61",
+      "date": "2026-12-16",
+      "kind": "feature",
+      "title": "Scenes for video",
+      "summary": "In Auto, every sentence is a scene: a full stop ends it and the next sentence starts a new one. “Scene 1 … Scene 2 …”, lists and “first … then …” work too, and the app shows what it read.",
+      "where": "The Scenes pill in Video mode, or just type.",
+      "how": [
+        "Type one sentence per scene, or tap Scenes and fill in one box per scene.",
+        "Put what stays the same (who, where, the look) in the top box.",
+        "“10 second video”, “720p” and “vertical format” in the prompt set the length and size.",
+        "Want it all in one clip? Tap “Keep as one scene” under the prompt."
+      ],
+      "auto": "MiniMax H3 makes each scene as its own clip, carrying on from the one before.",
+      "manual": "Set the seconds and camera for each scene.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
+    {
+      "id": "plain-prompts-v1",
+      "version": "0.2.61",
+      "date": "2026-12-16",
+      "kind": "fix",
+      "title": "Your prompt, without added rules",
+      "summary": "The app no longer adds “keep the clothing”, “keep the face” or “keep the quality” lines by itself, and no longer drops LoRAs on removals. They are tick boxes now, all off.",
+      "where": "Settings, Extra instructions.",
+      "how": [
+        "Tick one only if you want that line added to every edit."
+      ],
+      "auto": "Nothing is added unless ticked.",
+      "manual": "The same.",
+      "try": "create",
+      "try_label": "Open Create"
+    },
     {
       "id": "downloads-v1",
       "version": "0.2.60",
@@ -110,10 +376,25 @@
     }
   ],
   "soon": [
-    {"title": "Auto LoRA", "text": "A switch that adds the right LoRAs from your words, using the LoRAs you have, for any engine."},
-    {"title": "Inpaint for more engines", "text": "Paint an area to change on Krea 2, Qwen, FLUX Klein and MOSS too, not only MiniMax H3."},
-    {"title": "Update installs what workflows need", "text": "The Update button also sets up add-ons and LoRAs that new built-in workflows use."},
-    {"title": "Video edit tools", "text": "LTX video edits: remove an object, subtitles or a watermark, restore and extend a video."},
-    {"title": "Comfy Studio as its own app window", "text": "Opens like a normal app on the PC, without the browser."}
+    {
+      "title": "Auto LoRA",
+      "text": "A switch that adds the right LoRAs from your words, using the LoRAs you have, for any engine."
+    },
+    {
+      "title": "Inpaint for more engines",
+      "text": "Paint an area to change on Krea 2, Qwen, FLUX Klein and MOSS too, not only MiniMax H3."
+    },
+    {
+      "title": "Update installs what workflows need",
+      "text": "The Update button also sets up add-ons and LoRAs that new built-in workflows use."
+    },
+    {
+      "title": "Video edit tools",
+      "text": "LTX video edits: remove an object, subtitles or a watermark, restore and extend a video."
+    },
+    {
+      "title": "Comfy Studio as its own app window",
+      "text": "Opens like a normal app on the PC, without the browser."
+    }
   ]
 }

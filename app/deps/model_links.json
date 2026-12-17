@@ -506,6 +506,21 @@
    "url": "https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/vae/hunyuanvideo15_vae_fp16.safetensors",
    "directory": "vae"
   },
+  "ideogram46_dev_int8_convrot.safetensors": {
+   "name": "ideogram46_dev_int8_convrot.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+   "directory": "diffusion_models"
+  },
+  "ideogram46_magic_prompt_bf16.safetensors": {
+   "name": "ideogram46_magic_prompt_bf16.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "directory": "loras"
+  },
+  "ideogram46_vae_bf16.safetensors": {
+   "name": "ideogram46_vae_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+   "directory": "vae"
+  },
   "ideogram4_fp8_scaled.safetensors": {
    "name": "ideogram4_fp8_scaled.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Ideogram-4/resolve/main/diffusion_models/ideogram4_fp8_scaled.safetensors",
@@ -524,6 +539,11 @@
   "ideogram4_unconditional_int8_convrot.safetensors": {
    "name": "ideogram4_unconditional_int8_convrot.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Ideogram-4/resolve/main/diffusion_models/ideogram4_unconditional_int8_convrot.safetensors",
+   "directory": "diffusion_models"
+  },
+  "ideogram_4.6_int8_convrot.safetensors": {
+   "name": "ideogram_4.6_int8_convrot.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
    "directory": "diffusion_models"
   },
   "idol_decoder_fp16.safetensors": {
@@ -941,6 +961,11 @@
    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
    "directory": "model_patches"
   },
+  "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors": {
+   "name": "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors",
+   "directory": "loras",
+   "url": "https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/loras/minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors"
+  },
   "minimax_h3_image_pruned_int8_convrot.safetensors": {
    "name": "minimax_h3_image_pruned_int8_convrot.safetensors",
    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
@@ -1325,6 +1350,11 @@
    "name": "qwen3vl_8b_fp8_scaled.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/main/text_encoders/qwen3vl_8b_fp8_scaled.safetensors",
    "directory": "text_encoders"
+  },
+  "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": {
+   "name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+   "directory": "loras"
   },
   "qwen3vl_8b_int8_convrot.safetensors": {
    "name": "qwen3vl_8b_int8_convrot.safetensors",
@@ -1985,11 +2015,6 @@
    "name": "z_image_turbo_int8_convrot.safetensors",
    "url": "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
    "directory": "diffusion_models"
-  },
-  "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors": {
-   "name": "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors",
-   "directory": "loras",
-   "url": "https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/loras/minimax_h3_image_character_swap_multiple_by_color_fro_v0.1.safetensors"
   }
  }
 }

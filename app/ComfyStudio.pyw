@@ -232,8 +232,10 @@ def main():
         # usually Windows' WebView2 is missing (older Windows 10): the browser works instead
         note_error("app window failed (%s: %s): opening in the browser" % (type(e).__name__, e))
         open_in_browser()
+    # the window is gone: let go of the one-copy lock first, so clicking the icon opens the app straight away
+    # (stopping ComfyUI can take 20+ seconds, and every click in that time did nothing)
+    kernel32.CloseHandle(mutex)
     stop_comfy_on_close()
-    del mutex
     # the window is closed: end the whole app process now, so no video / sound can keep running in the background
     os._exit(0)
 

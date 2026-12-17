@@ -34,7 +34,9 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/app.css?v=20261124h">
+  <link rel="stylesheet" href="/static/app.css?v=20261217c">
+  <!-- the 0.2.63 look: colours, spacing, picture rows. Remove this one line to get the older look back -->
+  <link rel="stylesheet" href="/static/look.css?v=20261217i">
 </head>
 <body class="cs media-image mode-t2i view-create">
 
@@ -127,6 +129,14 @@
       </div>
     </section>
 
+    <section id="try-strip" class="feed hidden" aria-labelledby="try-title">
+      <div class="feed-head">
+        <h2 id="try-title">Try something new</h2>
+        <div class="feed-actions"><button type="button" class="link-btn" id="try-hide" title="Hide these until there is something new">Hide</button></div>
+      </div>
+      <div id="try-row" class="try-row"></div>
+    </section>
+
     <section id="recent-strip" class="feed hidden">
       <div class="feed-head">
         <h2>Recent</h2>
@@ -138,6 +148,45 @@
       <div id="recent-row" class="masonry"></div>
     </section>
   </main>
+
+  <!-- ============ Manual: a full screen of its own (board.js) ============ -->
+  <section id="board" class="board hidden" aria-label="Manual">
+    <aside class="bd-side">
+      <div class="seg bd-switch" role="radiogroup" aria-label="Auto or Manual">
+        <button type="button" role="radio" aria-checked="false" data-go="auto">Auto</button>
+        <button type="button" role="radio" aria-checked="true" class="is-on" data-go="manual">Manual</button>
+      </div>
+      <nav id="bd-list" class="bd-list" aria-label="Workflows"></nav>
+      <div class="bd-links">
+        <button type="button" class="bd-item" data-link="library">Library</button>
+        <button type="button" class="bd-item" data-link="workflows">Add or set up workflows</button>
+        <button type="button" class="bd-item" data-link="settings">Settings</button>
+      </div>
+    </aside>
+    <div class="bd-main">
+      <header class="bd-head">
+        <div class="bd-phone">
+          <div class="seg bd-switch" role="radiogroup" aria-label="Auto or Manual">
+            <button type="button" role="radio" aria-checked="false" data-go="auto">Auto</button>
+            <button type="button" role="radio" aria-checked="true" class="is-on" data-go="manual">Manual</button>
+          </div>
+          <span class="grow"></span>
+          <button type="button" class="chip-btn" data-link="library">Library</button>
+          <button type="button" class="chip-btn" data-link="settings">Settings</button>
+        </div>
+        <select id="bd-pick" class="bd-pick" aria-label="Workflow"></select>
+        <div class="bd-title"><h2 id="bd-name"></h2><p id="bd-desc"></p></div>
+        <button type="button" class="chip-btn" id="bd-reset">Reset values</button>
+        <nav id="bd-steps" class="bd-steps" aria-label="Steps"></nav>
+      </header>
+      <div id="bd-stages" class="bd-stages" tabindex="0" aria-label="Workflow steps"></div>
+    </div>
+    <aside class="bd-run" aria-label="Result">
+      <div class="bd-result" id="bd-result"><div class="bd-blank"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.8" cy="9.6" r="1.7"/><path d="M4 17.2l5.2-4.7 3.6 3.1 3-2.6 4.6 4.2"/></svg><b>Nothing made yet</b><span>Press Generate and it appears here.</span></div></div>
+      <div class="bd-runbox" id="bd-runbox"></div>
+      <button type="button" class="bd-go" id="bd-go">Generate</button>
+    </aside>
+  </section>
 
   <!-- ============ Library view ============ -->
   <!-- ============ Workflows view ============ -->
@@ -153,26 +202,13 @@
     <div class="wf-head">
       <div>
         <h1>Workflows</h1>
-        <p class="muted">Each workflow is an engine. Pick one in Settings, or tap Use.</p>
+        <p class="muted">Each workflow is an engine. Tap Use, or pick one with the engine name under the prompt box.</p>
       </div>
       <button type="button" class="send-text" id="wf-upload-btn">+ Upload workflow</button>
       <input type="file" id="wf-file" accept=".json,application/json" hidden>
     </div>
     <div class="hw-bar" id="hw-bar"></div>
     <div id="wf-list" class="wf-list"></div>
-    <section class="wf-app">
-      <div>
-        <h2>App</h2>
-        <p class="muted" id="wf-app-version">Comfy Studio</p>
-        <p class="muted" id="wf-app-msg"></p>
-        <label class="check-row upd-auto"><input type="checkbox" id="upd-auto"> Install important fixes automatically
-          <span class="muted">(only while nothing is generating; your library and settings are always kept)</span></label>
-      </div>
-      <div class="wf-actions">
-        <button type="button" class="chip-btn" id="wf-update-check">Check for updates</button>
-        <button type="button" class="chip-btn primary hidden" id="wf-update-apply">Update now</button>
-      </div>
-    </section>
     <details class="fold-block wf-howto" data-fold="wf-howto">
       <summary><span class="fold-label">How to add a workflow from ComfyUI</span></summary>
       <ol class="help-list">
@@ -191,7 +227,7 @@
         <li><b>Tap Add.</b> The app offers to use it straight away. It also appears on this page, marked <b>Yours</b>.</li>
         <li><b>Use it.</b> Tap <b>Use</b> on its card. You go to <b>Create</b> with it selected; type a prompt and press the
           send arrow. The pills below the prompt (Size, Seed, LoRA and so on) now control this workflow.</li>
-        <li><b>Switch back any time</b> with the sliders button next to the send arrow (Settings → Engine), or tap
+        <li><b>Switch back any time</b> with the engine name under the prompt box, or tap
           <b>Use</b> on another card here. <b>Delete</b> on a card removes only that uploaded engine.</li>
       </ol>
       <p class="help-note">Settings the app doesn't control keep the values saved in the workflow. Built-in prompt
@@ -264,7 +300,7 @@
       <h2>The screen at a glance</h2>
       <div class="gd-grid">
         <article class="gd-card"><span class="gd-pill">Create · Library · Guide · Workflows</span>
-          <p><b>The tabs at the top.</b> <b>Create</b> is where you make things. <b>Library</b> holds everything you've made. <b>Guide</b> is this page. <b>Workflows</b> is where you add or switch the AI models (engines).</p></article>
+          <p><b>The tabs at the top.</b> <b>Create</b> is where you make things. <b>Library</b> holds everything you've made. <b>Guide</b> is this page. <b>News</b> has what changed. <b>Workflows</b> is where you add or switch the AI models (engines).</p></article>
         <article class="gd-card"><span class="gd-pill"><i class="gd-dot"></i>ComfyUI connected</span>
           <p><b>The status light (top right).</b> Green = ready. Red = ComfyUI isn't running: press <b>Start</b> beside it. "Generating" shows progress while something is being made.</p></article>
         <article class="gd-card"><span class="gd-pill gd-red">Stop</span>
@@ -283,7 +319,7 @@
         <div><span class="gd-k">Create | Edit</span><p><b>New or change.</b> Create makes something new from your words. Edit changes the picture you attached. It switches to Edit by itself when you add a picture.</p></div>
         <div><span class="gd-k">Text ▾</span><p><b>Video type</b> (only in Video): from text, from a picture, from references, or a long video.</p></div>
         <div><span class="gd-k">Clear</span><p><b>Empties the prompt box.</b> Changed your mind? <b>Undo</b> brings it back.</p></div>
-        <div><span class="gd-k">⚙ sliders</span><p><b>Settings</b>: the engine, Auto or Manual, and the finer controls. See <a href="#gd-settings">Settings</a>.</p></div>
+        <div><span class="gd-k">⚙ sliders</span><p><b>Settings</b>: steps, Auto understanding, extra instructions, memory and updates. See <a href="#gd-settings">Settings</a>.</p></div>
         <div><span class="gd-k">↑</span><p><b>Send.</b> Starts making it. You can send more while one is running; they wait in a queue.</p></div>
       </div>
       <ul class="gd-list">
@@ -322,7 +358,7 @@
       <div class="gd-grid">
         <article class="gd-card"><span class="gd-pill"><i class="gd-dot"></i>MiniMax H3 <em>Auto</em></span>
           <p><b>Engine.</b> Which AI model makes it. <b>Auto</b> picks the right one for what you're doing.</p>
-          <p class="gd-use">Leave it on Auto. To choose yourself, open Settings (⚙) and pick a model.</p></article>
+          <p class="gd-use">Leave it on Auto. To choose yourself, tap the engine name under the prompt box.</p></article>
         <article class="gd-card"><span class="gd-pill"><strong>1:1</strong> 4 MP</span>
           <p><b>Size.</b> The shape (square, tall, wide) and how detailed (MP = megapixels).</p>
           <p class="gd-use">For edits, pick <b>Match Picture 1 › Original</b> to keep your photo's size. Big sizes on small photos are handled for you (made at the photo's size, then enlarged).</p></article>
@@ -377,14 +413,14 @@
     </section>
 
     <section class="gd-sec" id="gd-settings">
-      <h2>Settings: Auto or Manual, and where things are</h2>
-      <p class="gd-lead">Open Settings with the <span class="gd-k">⚙ sliders</span> button at the bottom right of the prompt box (left of the send arrow).</p>
+      <h2>Engine and Settings: where things are</h2>
+      <p class="gd-lead">The <b>engine name</b> under the prompt box opens the engine, Auto or Manual, and its models. The <span class="gd-k">⚙ sliders</span> button by the send arrow opens everything else.</p>
       <div class="gd-table">
         <div><span class="gd-k">Model family / Workflow</span><p><b>Pick the engine.</b> Choose a model family (e.g. MiniMax H3, Krea 2), then a workflow. Add more on the Workflows page.</p></div>
-        <div><span class="gd-k">Auto | Manual</span><p><b>Auto</b> (recommended): steps and other technical values follow the model, and the helper lines are chosen for each request. <b>Manual</b>: you set Steps, CFG, Sampler and Scheduler yourself, and tick which helpers to use.</p></div>
-        <div><span class="gd-k">Keep clothing / Keep quality</span><p><b>Helpers.</b> Keep the person's clothes unless you ask about clothes; keep the photo's look in edits. They step aside by themselves when your request changes that very thing.</p></div>
-        <div><span class="gd-k">Auto understanding</span><p>Adds clear notes about which picture is which (in Mode). Under Settings you can add your own words for it.</p></div>
-        <div><span class="gd-k">Prompt Enhancer instructions</span><p>For advanced users: what the Enhance pill tells the rewriter.</p></div>
+        <div><span class="gd-k">Auto | Manual</span><p><b>Auto</b> (recommended): steps and other technical values follow the model. <b>Manual</b>: every part of the workflow is laid out on one screen for you to set.</p></div>
+        <div><span class="gd-k">Extra instructions for edits</span><p>Lines the app can add to every edit, such as keeping the clothes or the face. All off unless you tick them.</p></div>
+        <div><span class="gd-k">Auto understanding</span><p>Type it however it comes out: slang, typos or three words are fine. A short prompt gets the shot, light and finish it leaves out. Videos get music only when you ask for it. It works out the pose, the hands, the framing, clothes, place and sounds, and tells each model in its own style. The Understood line under your prompt shows what it picked up.</p></div>
+        <div><span class="gd-k">Enhance instructions</span><p>For advanced users: what the Enhance pill tells the rewriter.</p></div>
         <div><span class="gd-k">Models</span><p>Which model files the engine uses (only change these if you know you need to).</p></div>
         <div><span class="gd-k">ComfyUI memory</span><p><b>Auto</b> (recommended): if a picture or video runs out of graphics memory, Comfy Studio restarts ComfyUI in a memory-saving way and makes it again by itself. <b>Manual</b>: choose Normal, Low memory or Lowest memory yourself (slower, but fits bigger models on smaller cards).</p></div>
         <div><span class="gd-k">Updates · Restore defaults</span><p><b>Check for updates</b> / <b>Update now</b>. <b>Restore defaults</b> puts every setting back to how it started (your pictures are kept).</p></div>
@@ -515,15 +551,15 @@
 
   <main id="view-library" class="page library-page hidden">
     <div class="lib-toolbar">
-      <div class="seg" id="lib-modes" role="tablist" aria-label="Library filter">
-        <button type="button" class="is-on" data-lib="all">All</button>
-        <button type="button" data-lib="t2i">Created</button>
-        <button type="button" data-lib="edit">Edited</button>
-      </div>
       <div class="seg" id="lib-media" role="tablist" aria-label="Pictures or videos">
         <button type="button" class="is-on" data-libmedia="all">All</button>
         <button type="button" data-libmedia="image">Images</button>
         <button type="button" data-libmedia="video">Videos</button>
+      </div>
+      <div class="seg" id="lib-modes" role="tablist" aria-label="Library filter">
+        <button type="button" class="is-on hidden" data-lib="all">All</button>
+        <button type="button" data-lib="t2i">Created</button>
+        <button type="button" data-lib="edit">Edited</button>
       </div>
       <label class="pill toggle-pill fav-filter"><input type="checkbox" id="lib-fav"><span>★ Favourites</span></label>
       <select id="lib-engine" class="lib-engine hidden" aria-label="Show one engine"></select>
@@ -592,6 +628,9 @@
           <button type="button" class="pill video-only" id="vlen-pill" aria-haspopup="dialog">
             <span class="pill-k">Length</span><span id="vlen-label">5s</span>
           </button>
+          <button type="button" class="pill video-only" id="scenes-pill" aria-haspopup="dialog">
+            <span class="pill-k">Scenes</span><span id="scenes-pill-label">1</span>
+          </button>
           <div class="res-picker image-only" id="res-picker">
             <button type="button" id="res-trigger" class="pill res-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="res-menu">
               <span class="res-icon" id="res-trigger-icon" aria-hidden="true"></span>
@@ -653,6 +692,8 @@
         <p id="prompt-hint" class="hidden"></p>
         <div id="size-warn" class="size-warn hidden" role="status"><span class="size-warn-text"></span><button type="button" class="chip-btn">Use Original</button></div>
         <p id="krea-hint" class="krea-hint hidden" aria-live="polite"></p>
+        <button type="button" class="link-btn prompt-carry hidden" id="prompt-carry"></button>
+        <div id="scene-strip" class="scene-strip hidden" aria-live="polite"><span id="scene-strip-text"></span><button type="button" class="link-btn" id="scene-strip-btn">Edit scenes</button><button type="button" class="link-btn hidden" id="scene-strip-one">Keep as one scene</button></div>
         <div id="swap-hint" class="swap-hint hidden" aria-live="polite"><span class="swap-hint-dot" aria-hidden="true"></span><span id="swap-hint-text"></span><button type="button" class="link-btn hidden" id="swap-hint-btn">Choose who</button></div>
 
         <div class="composer-extras">
@@ -702,6 +743,7 @@
           <button type="button" id="prompt-clear" class="prompt-clear hidden" aria-label="Clear the prompt" title="Clear the prompt">Clear</button>
           <button type="button" id="prompt-undo" class="prompt-undo hidden" aria-label="Undo clearing the prompt">Undo</button>
           <span class="grow"></span>
+          <span id="eta" class="eta hidden"></span>
           <button type="button" class="icon-btn" id="settings-gear" aria-haspopup="dialog" aria-label="Settings" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
           </button>
@@ -737,6 +779,14 @@
         <label class="mp-num">MP <input type="number" id="p1-mp-num" min="1" max="100" step="0.5" value="8"></label>
       </div>
       <p id="p1-output" class="mp-size">Output: —</p>
+      <label class="switch-row md-row hidden" id="md-row">
+        <span><strong>More detail</strong><small id="md-note"></small></span>
+        <input type="checkbox" id="more-detail"><i class="switch" aria-hidden="true"></i>
+      </label>
+      <label class="switch-row md-row cb-row hidden">
+        <span><strong>Consistency boost</strong><small></small></span>
+        <input type="checkbox"><i class="switch" aria-hidden="true"></i>
+      </label>
       <details class="pop-help fold-block" data-fold="help-size">
         <summary><span class="fold-label">About sizes</span></summary>
         <p id="p1-hint" class="fold-note"></p>
@@ -782,10 +832,6 @@
         </button>
       </div>
     </div>
-    <label class="switch-row" id="assist-toggle-wrap">
-      <span><strong>Auto understanding</strong><small id="assist-hint">Adds clear &lt;Picture N&gt; notes so identities and outfits are kept. No extra VRAM.</small></span>
-      <input type="checkbox" id="auto-assist" checked><i class="switch" aria-hidden="true"></i>
-    </label>
   </div>
 
   <div id="seed-pop" class="pop hidden" role="dialog" aria-label="Seed" hidden>
@@ -813,7 +859,12 @@
       <button type="button" data-vres="480p">480p</button>
       <button type="button" class="is-on" data-vres="720p">720p</button>
     </div>
+    <p class="mp-size" id="vsize-out"></p>
     <p class="pop-note" id="vres-note">720p is the sweet spot on an 8 GB card. 480p is much faster for quick tests.</p>
+    <label class="switch-row md-row cb-row hidden">
+      <span><strong>Consistency boost</strong><small></small></span>
+      <input type="checkbox"><i class="switch" aria-hidden="true"></i>
+    </label>
   </div>
 
   <div id="queue-pop" class="pop pop-wide queue-pop hidden" role="dialog" aria-labelledby="queue-title" hidden>
@@ -829,10 +880,13 @@
     <div class="pop-head"><h3>LoRAs</h3><p class="pop-sub" id="lora-sub">Add a LoRA and set how strongly it applies</p></div>
     <label class="check-row lora-auto-row"><input type="checkbox" id="lora-auto"> Auto-pick LoRAs from my prompt
       <span class="muted">(only LoRAs made for this engine's model)</span></label>
+    <details class="fold-block pop-help" data-fold="lora-options">
+      <summary><span class="fold-label">Options</span></summary>
     <label class="check-row lora-max-row">Auto-pick at most <select id="lora-max" aria-label="Most LoRAs Auto-pick may load"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select> LoRAs <span class="muted">(cross one out to skip it for this picture only)</span></label>
     <p class="pop-note lora-tip">Tip: type a word with <b>=</b> and a number to set that LoRA&rsquo;s strength, e.g. <i>macromastia=0.5</i>. Tap a LoRA&rsquo;s name to see or set its trigger words.</p>
     <label class="check-row lora-online-row"><input type="checkbox" id="lora-online"> Find trigger words online
       <span class="muted" id="lora-online-note">(sends only each LoRA file&rsquo;s fingerprint to CivitAI / CivArchive, never your prompts or files)</span></label>
+    </details>
     <div id="lora-info" class="lora-info hidden" role="region" aria-label="LoRA details"></div>
     <div id="lora-auto-list" class="lora-auto-list hidden"></div>
     <div id="lora-list" class="lora-list"></div>
@@ -850,7 +904,7 @@
   </div>
 
   <div id="vtask-pop" class="pop hidden" role="dialog" aria-label="Video type" hidden>
-    <div class="pop-head"><h3>What kind of video?</h3><p class="pop-sub" id="vtask-engine">Engine follows Settings</p></div>
+    <div class="pop-head"><h3>What kind of video?</h3><p class="pop-sub" id="vtask-engine">Now using the engine you picked</p></div>
     <div class="option-list" id="vtask-list"></div>
   </div>
 
@@ -867,6 +921,32 @@
       <span>s</span>
     </label>
     <p class="pop-note hidden" id="vclip-note">Long videos are made of short clips joined with no cut. Auto picks what fits this PC at this size. Shorter clips use less memory and follow your shots more closely; longer ones may run out of memory.</p>
+  </div>
+
+  <div id="scenes-pop" class="pop pop-wide scenes-pop hidden" role="dialog" aria-labelledby="scenes-title" hidden>
+    <div class="pop-head row-between">
+      <div><h3 id="scenes-title">Scenes</h3><p class="pop-sub" id="scenes-sub">What happens, one part after another</p></div>
+      <button type="button" class="icon-btn sm" id="scenes-close" aria-label="Close scenes">✕</button>
+    </div>
+    <label class="field scenes-head-field">The same in every scene <span class="muted">(who, where, the look)</span>
+      <textarea id="scenes-head" class="search-box" rows="2" placeholder="e.g. A woman in a red coat on a rainy city street at night, handheld phone video"></textarea>
+    </label>
+    <ol id="scenes-list" class="scenes-list"></ol>
+    <div class="scenes-foot">
+      <button type="button" class="chip-btn" id="scenes-add">+ Add scene</button>
+      <span class="grow"></span>
+      <button type="button" class="link-btn" id="scenes-join">Back to one scene</button>
+    </div>
+    <p class="pop-note" id="scenes-note"></p>
+  </div>
+
+  <div id="redo-pop" class="pop pop-wide scenes-pop hidden" role="dialog" aria-labelledby="redo-title" hidden>
+    <div class="pop-head row-between">
+      <div><h3 id="redo-title">Redo a scene</h3><p class="pop-sub">Change the words if you like, then press Redo. The scenes before it stay as they are.</p></div>
+      <button type="button" class="icon-btn sm" id="redo-close" aria-label="Close">✕</button>
+    </div>
+    <ol id="redo-list" class="scenes-list"></ol>
+    <p class="pop-note">Every scene carries on from the one before, so the scenes after it are made again too. Your finished video is kept; the new one is saved next to it.</p>
   </div>
 
   <div id="help-pop" class="pop hidden" role="dialog" aria-label="Help" hidden>
@@ -910,11 +990,6 @@
       </div>
       <p class="pop-note" id="tune-note">Auto: steps, CFG, sampler and scheduler follow the model you load.</p>
     </div>
-    <div class="settings-group hidden" id="krea-keepface-group">
-      <p class="pop-label">Krea 2 Edit</p>
-      <label class="check-row"><input type="checkbox" id="krea-keepface"> Keep face</label>
-      <p class="pop-note">Adds "Preserve the exact facial identity." to your instruction (the Krea Edit notes' fix for faces coming out generic). Off by default.</p>
-    </div>
     <div class="settings-group wf-only" id="wf-negative-group">
       <p class="pop-label">Negative prompt</p>
       <textarea id="wf-negative" class="search-box" rows="2" placeholder="Things to avoid (optional)"></textarea>
@@ -929,9 +1004,14 @@
       </div>
       <p class="pop-note" id="sampling-note">The distilled model is tuned for 6 steps and CFG 1. 8 steps also works well.</p>
     </div>
-    <div class="settings-group" id="und-group">
+    <details class="set-fold fold-block" id="und-group" data-fold="set-words">
+      <summary><span class="fold-label">Auto understanding</span><span class="knobs-count" id="und-badge"></span></summary>
+      <label class="switch-row" id="assist-toggle-wrap" title="For pictures, edits and videos, with every engine">
+        <span><strong>Auto understanding</strong><small id="assist-hint">Works out what your words mean (pose, hands, framing, clothes, place) and tells the model in its own style. Instant, no extra VRAM.</small></span>
+        <input type="checkbox" id="auto-assist" checked><i class="switch" aria-hidden="true"></i>
+      </label>
       <div class="knobs-head">
-        <p class="pop-label">Auto understanding: your additions <span class="knobs-count" id="und-badge"></span></p>
+        <p class="pop-label">Your additions</p>
         <div class="seg" id="und-scope" role="tablist" aria-label="Which engines">
           <button type="button" class="is-on" data-und="engine">This engine</button>
           <button type="button" data-und="all">All engines</button>
@@ -948,27 +1028,20 @@
         <button type="button" class="chip-btn primary" id="und-save">Save</button>
         <button type="button" class="chip-btn" id="und-revert">Revert to original</button>
       </div>
-    </div>
-    <div class="settings-group" id="keep-cloth-group">
-      <p class="pop-label">Keep clothing</p>
-      <label class="check-row"><input type="checkbox" id="keep-clothing" checked> Keep the person's clothing unless my prompt is about clothing</label>
-      <p class="pop-note">All picture engines. When your prompt doesn't mention clothes (turn her, sit her down, change the light),
-        the app adds one short "keep their clothing the same" line, so the edit can't change or remove what they're wearing.
-        If your prompt is about clothes (add a jacket, wear the dress from Picture 2, remove the hat), nothing is added and your
-        words decide. Body swaps and putting someone into a scene are left alone too, since their clothes come from the other
-        picture.</p>
-    </div>
-    <div class="settings-group" id="keep-quality-group">
-      <p class="pop-label">Keep image quality</p>
-      <label class="check-row"><input type="checkbox" id="keep-quality" checked> Edits keep the original picture's quality, texture and light</label>
-      <p class="pop-note">All picture edits. Adds one line so the result looks like the same photograph: the same sharpness, grain,
-        skin and fabric texture, colours and lighting, with only your change. If your prompt changes the light (sunset, relight)
-        the light isn't locked; if it changes quality (sharpen, restore) quality isn't locked; style changes (anime, black and
-        white) are left alone.</p>
-    </div>
-    <div class="settings-group" id="pe-sys-group">
+    </details>
+    <details class="set-fold fold-block" id="extra-group" data-fold="set-extra">
+      <summary><span class="fold-label">Extra instructions for edits</span><span class="knobs-count" id="extra-count"></span></summary>
+      <p class="pop-note">Your prompt is sent as you wrote it. Tick one of these only if you want the app to add a line to every edit.</p>
+      <label class="check-row"><input type="checkbox" id="keep-clothing"> Keep clothing the same <span class="muted">(unless the prompt is about clothes)</span></label>
+      <label class="check-row"><input type="checkbox" id="only-named"> Change or remove only what I name</label>
+      <label class="check-row"><input type="checkbox" id="krea-keepface"> Keep the face the same</label>
+      <label class="check-row"><input type="checkbox" id="keep-quality"> Keep the photo's quality, texture and light</label>
+      <label class="check-row"><input type="checkbox" id="person-lock"> Krea 2: when turning a person, lock everything around them</label>
+    </details>
+    <details class="set-fold fold-block" id="pe-sys-group" data-fold="set-pe">
+      <summary><span class="fold-label">Enhance instructions</span><span class="knobs-count" id="pe-sys-badge"></span></summary>
       <div class="knobs-head">
-        <p class="pop-label">Prompt Enhancer instructions <span class="knobs-count" id="pe-sys-badge"></span></p>
+        <p class="pop-label">Used for</p>
         <div class="seg" id="pe-sys-mode" role="tablist" aria-label="Which prompts">
           <button type="button" class="is-on" data-pe-sys="t2i">New</button>
           <button type="button" data-pe-sys="edit">Edit</button>
@@ -981,16 +1054,8 @@
         <button type="button" class="chip-btn primary" id="pe-sys-save">Save for this engine</button>
         <button type="button" class="chip-btn" id="pe-sys-reset">Back to default</button>
       </div>
-    </div>
-    <div class="settings-group hidden" id="wf-knobs-group">
-      <div class="knobs-head">
-        <p class="pop-label">All workflow settings <span class="knobs-count" id="wf-knobs-count"></span></p>
-        <button type="button" class="knobs-reset" id="wf-knobs-reset">Reset</button>
-      </div>
-      <p class="pop-note">Manual: every value in this workflow, read from the workflow itself (uploaded ones too). Each one is checked against the node's own limits before it's used.</p>
-      <div id="wf-knobs"></div>
-    </div>
-    <div class="settings-group builtin-only">
+    </details>
+    <div class="settings-group builtin-only model-group">
       <p class="pop-label">Models</p>
       <div class="field-grid one">
         <label class="field">Diffusion model <select id="unet_name"></select></label>
@@ -999,12 +1064,12 @@
         <label class="field">Prompt Enhancer model <select id="pe_clip_name"></select></label>
       </div>
     </div>
-    <div class="settings-group wf-only">
+    <div class="settings-group wf-only model-group">
       <p class="pop-label">Models in this workflow</p>
       <div class="field-grid one" id="wf-models"></div>
     </div>
-    <div class="settings-group" id="mem-group">
-      <p class="pop-label">ComfyUI memory</p>
+    <details class="set-fold fold-block" id="mem-group" data-fold="set-mem">
+      <summary><span class="fold-label">ComfyUI memory</span></summary>
       <div class="seg seg-wide" id="mem-mode" role="radiogroup" aria-label="ComfyUI memory">
         <button type="button" data-mem="auto" role="radio">Auto</button>
         <button type="button" data-mem="manual" role="radio">Manual</button>
@@ -1021,9 +1086,9 @@
           <button type="button" class="chip-btn" id="mem-apply">Restart ComfyUI this way</button>
         </div>
       </div>
-    </div>
-    <div class="settings-group">
-      <p class="pop-label">App</p>
+    </details>
+    <details class="set-fold fold-block" data-fold="set-app">
+      <summary><span class="fold-label">App and updates</span></summary>
       <div class="row-between">
         <span class="pop-note" id="app-version">Comfy Studio</span>
         <button type="button" class="chip-btn" id="update-check">Check for updates</button>
@@ -1034,7 +1099,9 @@
       </div>
       <p class="pop-note" id="update-msg"></p>
       <button type="button" class="send-text hidden" id="update-apply">Update now</button>
-    </div>
+      <label class="check-row upd-auto"><input type="checkbox" id="upd-auto"> Install important fixes automatically
+        <span class="muted">(only while nothing is generating; your library and settings are always kept)</span></label>
+    </details>
   </div>
 
   <!-- legacy hooks kept for app logic -->
@@ -1261,7 +1328,6 @@
         <button type="button" class="chip-btn hidden" id="viewer-edit">Edit this</button>
         <button type="button" class="chip-btn" id="viewer-inpaint">Inpaint</button>
         <button type="button" class="chip-btn hidden" id="viewer-upscale">Upscale</button>
-        <button type="button" class="chip-btn hidden" id="viewer-reuse">Reuse settings</button>
         <button type="button" class="chip-btn hidden" id="viewer-ba">Compare</button>
         <button type="button" class="chip-btn" id="viewer-fav">Favourite</button>
         <button type="button" class="chip-btn danger" id="viewer-del">Delete</button>
@@ -1436,11 +1502,14 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/lora_match.js?v=20261122w"></script>
-  <script src="/static/app.js?v=20261124c"></script>
-  <script src="/static/tour.js?v=20261122v"></script>
+  <script src="/static/app.js?v=20261217i"></script>
+  <script src="/static/scenes.js?v=20261216n"></script>
+  <script src="/static/redo.js?v=20261217c"></script>
+  <script src="/static/board.js?v=20261216zz"></script>
+  <script src="/static/tour.js?v=20261217c"></script>
   <script src="/static/swap.js?v=20261124c"></script>
-  <script src="/static/ux_hints.js?v=20261124c"></script>
-  <script src="/static/news.js?v=20261124b"></script>
+  <script src="/static/ux_hints.js?v=20261217c"></script>
+  <script src="/static/news.js?v=20261217h"></script>
   <script src="/static/downloads.js?v=20261124c"></script>
 </body>
 </html>

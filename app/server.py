@@ -7,7 +7,7 @@ Talks to the ComfyUI saved in data/settings.json (127.0.0.1:8188 by default). Do
 """
 from __future__ import annotations
 
-import gzip, hashlib, hmac, io, ipaddress, json, logging, os, re, secrets, shutil, socket, struct
+import copy, gzip, hashlib, math, hmac, io, ipaddress, json, logging, os, re, secrets, shutil, socket, struct
 import random, sys, threading, time, traceback, uuid, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import ThreadingMixIn
@@ -32,11 +32,21 @@ import nudity as NUDITY
 import workflow_registry as WF
 import char_swap as CSW
 import prompt_dialect as PD
+import plain as PLAIN
+import craft as CRAFT
+import words as WORDS
 import nodes_manager as NM
 import updater as UPD
 import specs as SP
+import scenes as SC
+import board as BOARD
 import edit_types as ET
 import comfy_memory as CM
+import more_detail as MD
+import moss as MOSS
+import consistency as CB
+import ideogram as IDEO
+import ideogram_smart as SMART
 from validate_graphs import fetch_object_info, validate_graph, _combo_values
 
 PORT = int(os.environ.get("H3STUDIO_PORT", "8198"))
@@ -493,6 +503,15 @@ def combo_list(oi, node, key):
     return _combo_values(spec) or []
 
 
+def empty_list(oi, node, key):
+    """The node is installed but its file list is empty: there's no file of that kind on this PC."""
+    schema = (oi.get(node) or {}).get("input") or {}
+    spec = (schema.get("required") or {}).get(key) or (schema.get("optional") or {}).get(key)
+    if not isinstance(spec, list) or not spec:
+        return False
+    return spec[0] == [] or (spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict) and spec[1].get("options") == [])
+
+
 def model_choices(oi):
     unets = combo_list(oi, "UNETLoader", "unet_name")
     clips = combo_list(oi, "CLIPLoader", "clip_name")
@@ -753,7 +772,7 @@ def lineage_put(name, gid):
 
 
 # class_type -> what the progress strip says the job is doing
-PHASES = (("TextGenerate", "enhance"), ("Loader", "load"), ("LoadImage", "prepare"), ("ImageScale", "prepare"),
+PHASES = (("TextGenerate", "enhance"), ("MagicPrompt", "enhance"), ("Loader", "load"), ("LoadImage", "prepare"), ("ImageScale", "prepare"),
           ("VAEEncode", "prepare"), ("TextEncode", "read"), ("CLIPTextEncode", "read"), ("Sampler", "paint"),
           ("KSampler", "paint"), ("MiniMax", "paint"), ("Upscale", "upscale"), ("FlashVSR", "upscale"),
           ("SeedVR2", "upscale"), ("VAEDecode", "decode"), ("Decoder", "decode"), ("Save", "save"))
@@ -855,7 +874,7 @@ def job_view(job):
         "height": ((job.get("inpaint") or {}).get("size") or [0, job.get("height")])[1] if (job.get("inpaint") or {}).get("box") else job.get("height"),
         "match_input": job.get("match_input"),
         "keep_input": job.get("keep_input"),
-        "pe": job.get("pe"),
+        "pe": job.get("pe") or bool(job.get("own_writer")),
         "pe_mode": job.get("pe_mode"),
         "prompt_user": job.get("prompt_user"),
         "enhanced_prompt": job.get("enhanced_prompt") or "",
@@ -892,6 +911,8 @@ def job_view(job):
         "workflow_id": job.get("workflow_id"),
         "workflow_name": job.get("workflow_name"),
         "task": job.get("task"),
+        "t_run": job.get("t_run"),
+        "estimate": job.get("estimate"),
     }
 
 
@@ -1025,25 +1046,136 @@ def _clip_names():
         return []
 
 
-# BFS swap LoRAs per engine (Alissonerdx/BFS-Best-Face-Swap guides). All take Picture 1 = the body / scene kept and
-# Picture 2 = the head or person, which is the app's order. (BFS Face V1 for 2509 takes the face first, so it isn't used.)
+# Swap LoRAs per engine (Alissonerdx/BFS-Best-Face-Swap guides; Mayradai Qwen 2.1 ID pair). All take Picture 1 =
+# the body / scene kept and Picture 2 = the head or person, which is the app's order. (BFS Face V1 for 2509 takes the
+# face first, so it isn't used.) Each rule: (card id prefix, intents, [(file pattern, strength), ...]) — the entries
+# of a rule load in list order, and a multi-entry rule only ever loads whole (Mayradai: Quality 1.0 first, then ID
+# 0.7; ID never runs without Quality, per the Mayradai README).
 SWAP_LORAS = [
-    # (card id prefix, intents, file pattern, strength)
-    ("klein9b_", ("head_swap", "face_swap"), r"bfs_head_v1_flux-klein_9b.*step3500_rank128|bfs_head_v1_flux-klein_9b", 1.0),
-    ("qwen_edit2509", ("head_swap", "face_swap"), r"bfs_head_v3_qwen_image_edit_2509|bfs_head_v4_qwen_image_edit_2509", 1.0),
-    ("qwen21_edit", ("head_swap", "face_swap"), r"bfs_head_v1\.1_qwen_2\.1(?!_alt)|bfs_head_v1_qwen_2\.1", 1.0),
-    ("qwen21_edit", ("body_swap",), r"bfs_body_swap_v1\.0_qwen_2\.1", 1.0),
+    # (card id prefix, intents, [(file pattern, strength), ...])
+    ("klein9b_", ("head_swap", "face_swap"),
+     [(r"bfs_head_v1_flux-klein_9b.*step3500_rank128|bfs_head_v1_flux-klein_9b", 1.0)]),
+    ("qwen_edit2509", ("head_swap", "face_swap"),
+     [(r"bfs_head_v3_qwen_image_edit_2509|bfs_head_v4_qwen_image_edit_2509", 1.0)]),
+    ("qwen21_edit", ("head_swap", "face_swap"),
+     [(r"Q2\.1_Quality_lora", 1.0), (r"Q2\.1_id_lora", 0.7)]),
+    ("qwen21_edit", ("head_swap", "face_swap"),
+     [(r"bfs_head_v1\.1_qwen_2\.1(?!_alt)|bfs_head_v1_qwen_2\.1", 1.0)]),
+    ("qwen21_edit", ("body_swap",), [(r"bfs_body_swap_v1\.0_qwen_2\.1", 1.0)]),
 ]
+_MAYRADAI_QUALITY = r"q2\.1_quality_lora"      # markers, matched case-insensitively in any file name
+_MAYRADAI_ID = r"q2\.1_id_lora"
+
+
+def boost_wanted(data):
+    """Consistency boost: the switch is on, Automatic, and no LoRA of your own decides how the edit behaves."""
+    return (data.get("consistency") is True and str(data.get("tune_mode") or "auto") != "manual"
+            and not CB.own_pick(data.get("loras")) and not CB.left_out(data.get("_typed") or data.get("prompt")))
+
+
+def boost_intent(data, info, n_images):
+    text = data.get("prompt") or ""
+    return (ASSIST.swap_intent(text, n_images) or (info or {}).get("intent")
+            or ASSIST.classify_intent(text, ["base"] + ["auto"] * (n_images - 1)))
+
+
+def boost_file(stem, notes):
+    """The installed LoRA file for a helper, or '' with a plain note."""
+    hit = CB.find(combo_list(object_info(), "LoraLoaderModelOnly", "lora_name"), stem)
+    if not hit:
+        notes.append("Made without Consistency boost: %s.safetensors isn't in your LoRA folder." % stem)
+    return hit
+
+
+def fit_picture1(card, g, images):
+    """Engines that compare the edit with Picture 1 (Ideogram 4.6) are given it at the size being drawn.
+    When another shape was picked, Picture 1 keeps its own shape (same area) instead of being squashed into it."""
+    size = picture_size(images[0]) if images else None
+    if not size or not size[0] or not size[1]:
+        return
+    for nid in card.get("fit_picture1") or []:
+        ins = (g.get(nid) or {}).get("inputs") or {}
+        w, h = ins.get("width"), ins.get("height")
+        if not all(isinstance(v, (int, float)) and v > 0 for v in (w, h)):
+            continue
+        own = size[0] / float(size[1])
+        if abs(math.log((w / float(h)) / own)) > 0.06:
+            px = math.sqrt(w * h)
+            ins["width"], ins["height"] = (max(1, int(round(v / 32.0))) * 32 for v in (px * math.sqrt(own), px / math.sqrt(own)))
+
+
+def boost_workflow(card, g, data, values, images, info, notes):
+    """Consistency boost for a filled Qwen / MOSS / long MiniMax H3 workflow. -> the prompt now in it, or None."""
+    n, model, plan = len(images or []), graph_model(g), None
+    if card["id"].startswith("h3_long_"):
+        oi = object_info()
+        have = combo_list(oi, "LoraLoaderModelOnly", "lora_name")
+        accepts = {k for part in ((oi.get("MiniMaxH3AIOSpeed") or {}).get("input") or {}).values() for k in part}
+        if "later_clips_lora" not in accepts:            # ComfyUI may just have been restarted with the new part
+            accepts = {k for part in ((object_info(force=True).get("MiniMaxH3AIOSpeed") or {}).get("input") or {}).values() for k in part}
+        why = CB.long_video(g, have, accepts)
+        if why.startswith(("restart", "lightx2v", "Anti-Burn")):
+            notes.append("Made without Consistency boost: %s." % why)
+        return None
+    if card["id"] == "moss_t2i":
+        plan = CB.moss(model, values.get("width"), values.get("height"))
+    elif card["id"] == "qwen21_edit":
+        plan = CB.qwen_edit(data.get("prompt") or "", boost_intent(data, info, n), model, n)
+    name = boost_file(plan[0], notes) if plan else ""
+    if not name or not CB.attach(g, WF._model_source(g), name, plan[1]):
+        return None
+    if card["id"] != "qwen21_edit":
+        return None
+    size = picture_size(images[0])
+    w, h = float(values.get("width") or 0), float(values.get("height") or 0)
+    if data.get("size_auto") and size and size[0] and w and h:
+        if plan[0] == CB.QWEN_RESTORE and w * h < CB.RESTORE_MP * 1e6:       # restored at about 2 MP, as its maker does
+            k = math.sqrt(CB.RESTORE_MP * 1e6 / (w * h))
+            w, h = w * k, h * k
+        if CB.qwen_size(g, w, h):
+            px, ar = math.sqrt(w * h), math.sqrt(size[0] / float(size[1]))
+            values["width"], values["height"] = int(round(px * ar / 32)) * 32, int(round(px / ar / 32)) * 32
+    if not plan[2]:
+        return None
+    text = plan[2] + " " + (data.get("prompt") or "").strip()
+    for s in (card.get("slots") or {}).get("prompt") or []:
+        g[str(s["node"])]["inputs"][s["input"]] = text
+    return text
+
+
+def boost_outpaint(data, mode, images, resolution, models, notes):
+    """MiniMax H3 Image outpaint with its own LoRA: what the grey canvas looks like, or None (an ordinary edit then)."""
+    if (mode != "edit" or len(images) != 1 or data.get("inpaint_mask") or data.get("ref_mode") or data.get("camera")
+            or not boost_wanted(data) or boost_intent(data, None, 1) != "outpaint"
+            or not CB.base((models or {}).get("unet_name") or graphs.DEFAULTS["unet_name"]).lower().startswith("minimax_h3_image")):
+        return None
+    if not all(k in object_info() for k in ("AUSBOSS_NODES_ImageCropRotatePad", "AUSBOSS_NODES_StitchInpaint")):
+        notes.append("Made without Consistency boost: the AusBoss add-on isn't installed.")
+        return None
+    lora = boost_file(CB.H3_OUTPAINT, notes)
+    size = picture_size(images[0])
+    if not lora or not size or not size[0]:
+        return None
+    text, target = data.get("prompt") or "", None
+    spec = graphs.resolve_size(resolution, mode="edit", input_size=size)
+    pad = outpaint_pad(text, size[0], size[1])
+    if not (spec.get("original") or spec.get("keep_input")):
+        target = (spec.get("output_width") or spec["width"], spec.get("output_height") or spec["height"])
+    pad, done, draw = CB.outpaint_layout(pad, size[0], size[1], target)
+    more = re.search(r"\bmore (?:of )?(?:the |her |his |their )?(?!space|room|background|canvas|on\b|to\b|at\b)([a-z][^.,;]{2,80})", text, re.I)
+    scene = (outpaint_prompt(text).split(". In the new area: ", 1) + [""])[1].strip(" .") or (more.group(1).strip() if more else "")
+    return {"lora": lora, "pad": pad, "done": done, "draw": draw, "size": size,
+            "prompt": CB.OUTPAINT_PROMPT + (" Scene: %s." % scene if scene else "")}
 
 
 def swap_loras(card, intent, user_loras):
-    """The BFS swap LoRA this engine needs for a head / face / body swap, when it's installed and the user hasn't
+    """The swap LoRA(s) this engine needs for a head / face / body swap, when they're installed and the user hasn't
     added one. Krea 2 Edit picks its BFS LoRA itself (krea_swap_pick), so it isn't listed here."""
     if not intent or card.get("task") != "edit":
         return []
     names = [str((l or {}).get("name") or "") for l in (user_loras or [])]
     if any("bfs_" in n.lower() for n in names):
-        return []
+        return []                                        # the user's own BFS LoRA is in charge
     rules = [r for r in SWAP_LORAS if str(card.get("id") or "").startswith(r[0]) and intent in r[1]]
     if not rules:
         return []
@@ -1051,11 +1183,32 @@ def swap_loras(card, intent, user_loras):
         have = combo_list(object_info(), "LoraLoaderModelOnly", "lora_name")
     except Exception:
         return []
-    for _prefix, _intents, pat, strength in rules:
-        for alt in pat.split("|"):                       # the first pattern is the preferred file
+
+    def pick(pat):
+        for alt in pat.split("|"):                       # the first alternative is the preferred file
             hit = sorted((n for n in have if re.search(alt, n, re.I)), key=len)
             if hit:
-                return [{"name": hit[0], "strength": strength}]
+                return hit[0]
+        return ""
+
+    # Qwen 2.1 head / face swap and the user already added Mayradai LoRAs: never stack BFS on top (Mayradai README
+    # says ID must run with Quality), just complete a half pair and stay out of the way otherwise.
+    if str(card.get("id") or "").startswith("qwen21_edit") and intent in ("head_swap", "face_swap"):
+        has_quality = any(re.search(_MAYRADAI_QUALITY, n, re.I) for n in names)
+        has_id = any(re.search(_MAYRADAI_ID, n, re.I) for n in names)
+        if has_quality and has_id:
+            return []                                    # the full pair is already there
+        if has_id and not has_quality:
+            miss = pick(r"Q2\.1_Quality_lora")           # ID alone still needs Quality at 1.0
+            return [{"name": miss, "strength": 1.0}] if miss else []
+        if has_quality and not has_id:
+            miss = pick(r"Q2\.1_id_lora")
+            return [{"name": miss, "strength": 0.7}] if miss else []
+    for _prefix, _intents, entries in rules:
+        picks = [{"name": name, "strength": strength} for name, strength
+                 in ((pick(pat), strength) for pat, strength in entries) if name]
+        if picks and len(picks) == len(entries):          # multi-LoRA rules only ever load whole
+            return picks
     return []
 
 
@@ -1170,8 +1323,8 @@ def console_state(after_n=0, after_t="", quiet=True):
 
 
 def person_lock_on():
-    """Settings: lock everything but the person for a plain turn (on unless switched off)."""
-    return app_paths.load(DATA).get("person_lock") is not False
+    """Lock everything but the person for a plain turn: only when switched on."""
+    return app_paths.load(DATA).get("person_lock") is True
 
 
 def _comfy_python():
@@ -1241,7 +1394,7 @@ def two_step_plan(data):
     plan = {"intent": intent, "picture": imgs[ref - 1] if ref - 1 < len(imgs) else imgs[1], "prompt": prompt,
             "keep": {k: data[k] for k in ("seed", "steps", "unet_name", "clip_name", "vae_name", "sampler_name",
                                           "scheduler", "cfg", "loras", "tune_mode", "keep_clothing", "keep_quality",
-                                          "keep_face", "understanding") if k in data}}
+                                          "keep_face", "only_named", "understanding") if k in data}}
     step1 = dict(data, images=[imgs[0]], roles=["base"], image_roles=["base"], prompt=TWO_STEP_REVEAL, auto_assist=False)
     return step1, plan
 
@@ -1362,14 +1515,15 @@ def pic_undressed(names):
     return False
 
 
-def head_cover_final(text, user_prompt, edit=False, undressed=False):
+def head_cover_final(text, user_prompt, edit=False, undressed=False, hold=False):
     """Last step for a prompt that puts on a mask / helmet / costume enclosing the head (pe.head_polish): the hair (and
     a covered face) leave every keep sentence, and one plain line says the hair is hidden inside. Runs after the guards
     and after Enhance, so nothing added later can ask to keep the hair again. edit: a picture is being edited (then a
     turn of the person also gets 'turns in place, same clothes seen from the new side', pe.turn_polish)."""
     try:
         if text and edit:
-            text = PE.turn_polish(user_prompt, text, undressed)   # a turn: in place, same crop, same clothes
+            if hold:      # only with Keep clothing ticked: a turn in place, same crop, same clothes
+                text = PE.turn_polish(user_prompt, text, undressed)
             text = PE.move_polish(user_prompt, text)   # "move her further back": a realistic new distance
         if text and PE.full_costume(user_prompt):
             text = PE.costume_polish(user_prompt, text)   # a full suit replaces the shoes and every garment too
@@ -1432,10 +1586,17 @@ def server_error_text(e):
 
 
 def guard_on(data, name, n_images=0):
-    """Whether a prompt helper (keep_clothing / only_garment / keep_quality / keep_face) applies to this job.
-    Auto (Settings): decided from the instruction itself. Manual: the user's own ticks, exactly.
-    Either way, a helper that protects the very thing an edit changes is left out (edit_types: "same clothing" on an
-    outfit change or a reveal, "same lighting" on "make it night", "keep the face" on a face swap)."""
+    """Whether an optional prompt helper applies to this job.
+
+    keep_clothing / only_named / keep_quality / keep_face add sentences to the instruction, so they only run when the
+    user ticked them (Settings > Extra instructions), in Auto and in Manual alike: the app never adds a restriction
+    nobody asked for. native_size / two_step_face change how an edit is made, not what it says: Auto uses them, Manual
+    makes exactly what was set. A ticked helper that would fight this very edit is still left out (edit_types)."""
+    if name in ("native_size", "two_step_face"):
+        return (data.get("tune_mode") or "") != "manual" and data.get(name) is not False
+    key = "only_named" if name in ("only_garment", "only_target") else name
+    if data.get(key) is not True:
+        return False
     if n_images and name in ("keep_clothing", "only_garment", "only_target", "keep_quality", "keep_face"):
         try:
             why = ET.vetoes(data.get("prompt") or "", n_images).get(name)
@@ -1444,13 +1605,7 @@ def guard_on(data, name, n_images=0):
         if why:
             log.info("helper %s left out: the edit is %s", name, why)
             return False
-    if (data.get("tune_mode") or "") == "auto":
-        return bool(CG.auto_guards(data.get("prompt") or "", n_images).get(name, True))
-    if name == "keep_face":
-        return data.get("keep_face") is True          # off unless ticked
-    if name in ("only_garment", "only_target"):
-        name = "keep_clothing"                        # part of Keep clothing
-    return data.get(name) is not False
+    return True
 
 
 def _has_node(name):
@@ -1704,7 +1859,8 @@ def run_prompt_enhancer(job):
             pass
         if str(job.get("pe_media") or "image").startswith("image"):
             cached = head_cover_final(cached, job.get("prompt_user") or raw, edit=bool(job.get("source_images")),
-                                      undressed=pic_undressed(job.get("source_images")))
+                                      hold=bool(job.get("hold_clothes")),
+                                      undressed=bool(job.get("hold_clothes")) and pic_undressed(job.get("source_images")))
         job["enhanced_prompt"] = cached
         job["pe_cached"] = True
         job["prompt"] = cached
@@ -1781,7 +1937,8 @@ def run_prompt_enhancer(job):
         log.info("route polish: %s", e)
     if job.get("mode") != "t2v" and str(job.get("pe_media") or "image").startswith("image"):
         caption = head_cover_final(caption, job.get("prompt_user") or raw, edit=bool(job.get("source_images")),
-                                   undressed=pic_undressed(job.get("source_images")))
+                                   hold=bool(job.get("hold_clothes")),
+                                   undressed=bool(job.get("hold_clothes")) and pic_undressed(job.get("source_images")))
     job["enhanced_prompt"] = caption
     job["prompt"] = caption
     try:
@@ -1835,7 +1992,7 @@ def apply_enhanced_prompt(job):
 _wf_drafts = {}
 
 
-def _wf_model_options(card):
+def _wf_model_options(card, graph=None):
     """Dropdown choices for each mapped loader / sampler, read from ComfyUI."""
     try:
         oi = object_info()
@@ -1848,11 +2005,13 @@ def _wf_model_options(card):
             keep = [c for c in choices if any(s in c.lower() for s in m["only"])]
             choices = keep or choices
         want = m.get("value")
-        have = (not choices) or want in choices
-        sug = None if have else (WF.match_model_file(want, choices)[0] or (choices[0] if choices else None))
+        nofiles = not choices and empty_list(oi, m.get("class_type"), m.get("input"))
+        have = want in choices or (not choices and not nofiles)
+        sug = None if have else WF.best_installed(want, choices, graph, edit=WF.is_edit_graph(graph))[0]
+        # nothing suitable installed: keep the real name (never another family's model, which crashes or makes noise)
         opts["models"].append({"key": str(i), "label": m.get("label") or m.get("kind") or "Model",
-                               "title": m.get("title"), "value": want if have else sug, "choices": choices,
-                               "wanted": want, "installed": have})
+                               "title": m.get("title"), "value": want if have or not sug else sug, "choices": choices,
+                               "wanted": want, "installed": have, "missing": not have and not sug})
     for key, inp in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
         sl = ((card.get("slots") or {}).get(key) or [])
         if sl:
@@ -1900,7 +2059,7 @@ def explain_problems(graph, problems):
         low = p.lower()
         if "not an option comfyui currently lists" in low or "value not in list" in low:
             m = re.search(r"is '([^']+)'", p)
-            fixes.append({"text": "The file %s isn't in your ComfyUI. Pick another one in Settings \u203a Models in this workflow." % (m.group(1) if m else ""),
+            fixes.append({"text": "The file %s isn't in your ComfyUI. Pick another one under Engine \u203a Models in this workflow." % (m.group(1) if m else ""),
                           "settings": True})
         elif "missing required input" in low:
             fixes.append({"text": p + " The workflow may need a newer version of that node pack."})
@@ -2133,6 +2292,23 @@ def fit_verdict(card, hw=None):
     if biggest > vram:
         return {"fit": "heavy", "reason": "Its model (%.0f GB) is bigger than the %s GB graphics card, so it will be slow." % (biggest, vram)}
     return {"fit": "ok", "reason": ""}
+
+
+def missing_main_models(card, oi):
+    """Main files (model, text encoder, VAE) this workflow needs that aren't here, with nothing of the same family to
+    use instead. Empty when ComfyUI can't be asked."""
+    out = []
+    for m in ((card.get("slots") or {}).get("models") or []) if oi else []:
+        want = m.get("value")
+        choices = combo_list(oi, m.get("class_type"), m.get("input")) or []
+        if not want:
+            continue
+        if not choices and empty_list(oi, m.get("class_type"), m.get("input")):
+            out.append(re.split(r"[\\/]", str(want))[-1])
+        elif choices and want not in choices and "lora" not in (m.get("input") or "").lower() \
+                and not WF.best_installed(want, choices, None)[0]:
+            out.append(re.split(r"[\\/]", str(want))[-1])
+    return out
 
 
 def switch_comfy_profile(profile):
@@ -2644,37 +2820,17 @@ def page_build():
         return ""
 
 
-_SHOT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-               "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
-               "ninth": 9, "tenth": 10}
-# "Shot 1:", "shot two -", "[Shot 3]", "Second shot:" ... optionally with its own length: "Shot 1 (3s):", "Shot 2 - 7 seconds:"
-_SHOT_RX = re.compile(
-    r"(?:(?<=^)|(?<=[\s.!?;,\n(\[]))\[?\s*(?:shot\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
-    r"|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+shot)\s*\]?"
-    r"(?:\s*[(\[,\-–—]?\s*(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)\b\s*[)\]]?)?"
-    r"\s*(?:[:.\-–—)]+\s*)?", re.I)
+def sentence_scenes(data):
+    """Auto video: every sentence is a scene, unless the person chose One scene for this prompt."""
+    return str(data.get("tune_mode") or "auto") != "manual" and data.get("one_scene") is not True
 
 
-def parse_shots(text):
-    """-> (text before Shot 1, [(own seconds or None, what happens)]) when the prompt has shots numbered 1, 2, 3 ...
-    (at least two); else (text, [])."""
-    marks = list(_SHOT_RX.finditer(text or ""))
-    nums = []
-    for m in marks:
-        raw = (m.group(1) or m.group(2) or "").lower()
-        nums.append(int(raw) if raw.isdigit() else _SHOT_WORDS.get(raw, 0))
-    if len(nums) < 2 or nums != list(range(1, len(nums) + 1)):
-        return text, []
-    shots = []
-    for i, m in enumerate(marks):
-        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-        body = text[m.end():end].strip().strip(",;").strip()
-        if body and body[-1] not in ".!?\"'":
-            body += "."
-        body = body[:1].upper() + body[1:]
-        own = float(m.group(3)) if m.group(3) else None
-        shots.append((own if own and own > 0 else None, body))
-    return text[:marks[0].start()].strip(), shots
+def parse_shots(text, loose=False, by_sentence=False):
+    """-> (text before the first scene, [(own seconds or None, what happens)], kind). Reading is done by scenes.py."""
+    d = SC.parse(text or "", loose, by_sentence)
+    if not d["scenes"]:
+        return text, [], ""
+    return d["head"], [(x["seconds"], x["text"]) for x in d["scenes"]], d["kind"]
 
 
 def _fmt_s(x):
@@ -2700,7 +2856,7 @@ def plan_shots(shots, head, length, clip, top, safe=None):
     if n > MAX_GENERATIONS:
         last = " ".join(body for _, body in shots[MAX_GENERATIONS - 1:])
         shots = shots[:MAX_GENERATIONS - 1] + [(None, last)]
-        extra_note = "MiniMax makes at most %d generations per video, so shots %d-%d were joined into the last one. " % (
+        extra_note = "MiniMax makes at most %d clips per video, so scenes %d-%d were joined into the last one. " % (
             MAX_GENERATIONS, MAX_GENERATIONS, n)
         n = MAX_GENERATIONS
     else:
@@ -2708,45 +2864,45 @@ def plan_shots(shots, head, length, clip, top, safe=None):
     own = [d for d, _ in shots]
     if any(own):
         per = sum(d if d else float(clip) for d in own) / n
-        why = "the lengths you gave the shots (evened out: every extension is the same length)"
+        why = "the lengths you gave the scenes (evened out: every extension is the same length)"
     elif length and float(length) > 0:
         per = float(length) / n
-        why = "your length shared between the shots"
+        why = "your length shared between the scenes"
     else:
         per = float(clip)
-        why = "one clip per shot"
+        why = "one clip per scene"
     note = extra_note
     if per > 13:
         per = 13.0
-        note += "A generation is at most 13 s, so each shot is 13 s. "
+        note += "A clip is at most 13 s, so each scene is 13 s. "
     if top and per * n > top:
         per = float(top) / n
-        note += "That would be more than this PC makes at this size (%s s), so each shot was shortened to fit. " % _fmt_s(top)
+        note += "That would be more than this PC makes at this size (%s s), so each scene was shortened to fit. " % _fmt_s(top)
     per = round(per, 1)
-    first = ((head.rstrip(" .") + ". ") if head else "")
+    first = ((head.rstrip(" .") + ". ") if head else "")     # who / where / look: the same in every scene
     if per < 2:
         joins = ["At the start, "] + ["Then "] * max(0, n - 2) + (["Finally, "] if n > 1 else [])
         parts = []
         for (d, body), j in zip(shots, joins):
+            if j.startswith(("Then", "Finally")):       # "Then she then sits" -> "Then she sits"
+                body = re.sub(r"(?i)\bthen\s+", "", body, count=1)
             bb = body[:1].lower() + body[1:] if body[:1].isupper() and not body[1:2].isupper() else body
             parts.append(j + bb)
-        total = round(per * n, 1)
-        note += ("%s s is too short to give each of your %d shots its own generation, so they play one after another "
-                 "inside one clip. Give it %s s for one %s s generation per shot." % (
+        total = float(length) if length and float(length) > 0 and not any(own) and not (top and float(length) > top) else round(per * n, 1)
+        note += ("%s s is too short to give each of your %d scenes its own clip, so they play one after another "
+                 "inside one clip. Give it %s s for one %s s clip per scene." % (
                      _fmt_s(total), n, _fmt_s(n * clip), _fmt_s(clip)))
         return first + " ".join(parts), total, False, note.strip(), 0
     out = []
     for i, (d, body) in enumerate(shots):
-        if i == 0 and first:
-            body = first + body
         out.append("%s-%ss: %s" % (_fmt_s(i * per), _fmt_s((i + 1) * per), body))
     total = round(per * n, 1)
-    note += ("Your %d shots = %d generations of %s s (%s), %s s in total. Shot 1 is the first clip; each next shot "
+    note += ("Your %d scenes = %d clips of %s s (%s), %s s in total. Scene 1 is the first clip; each next scene "
              "continues from the last frame of the one before, with no cut." % (n, n, _fmt_s(per), why, _fmt_s(total)))
     if safe and per > safe + 0.4:
         note += (" %s s per generation is more than the %s s that fits safely at this size on this PC, so it may run "
                  "out of memory." % (_fmt_s(per), _fmt_s(safe)))
-    return " ".join(out), total, True, note, per
+    return ("Always: " + first if first else "") + " ".join(out), total, True, note, per
 
 
 def long_clip_choice(card, data):
@@ -2764,13 +2920,58 @@ def long_clip_choice(card, data):
     return (max(1.0, min(13.0, round(user, 1))) if user > 0 else auto), auto
 
 
+def scenes_as_clips(card, res=None):
+    """True when this engine can make every scene as its own clip and join them: MiniMax H3 text / image / long video.
+    MiniMax H3 Fast can't (its modes make one clip), so its scenes play in order inside that clip."""
+    if not card or card.get("media") != "video" or card.get("family") != "MiniMax H3":
+        return False
+    if card.get("task") == "long":
+        return True
+    if card.get("task") not in ("t2v", "i2v"):
+        return False
+    ext = SP.effective(card, hardware()).get("extend") or {}
+    return (res if res in (card.get("resolutions") or []) else card.get("default_resolution")) in ext
+
+
+def nearest_aspect(aspect, options, image=None):
+    """The shape a workflow offers that is closest to the one asked for ("2:3" -> "3:4", not the first in its list).
+    "match" without a match option: the picture's own shape."""
+    if aspect in options:
+        return aspect
+    ratio = None
+    try:
+        a, b = [float(x) for x in str(aspect).split(":")]
+        ratio = a / b
+    except (ValueError, ZeroDivisionError):
+        if image:
+            try:
+                w, h = oriented_size(os.path.join(INPUT, image.replace("/", os.sep)))
+                ratio = w / float(h)
+            except Exception:
+                pass
+    best = None
+    for o in options:
+        try:
+            a, b = [float(x) for x in str(o).split(":")]
+        except ValueError:
+            continue
+        d = abs(math.log((a / b) / ratio)) if ratio else 0
+        if best is None or d < best[0]:
+            best = (d, o)
+    return best[1] if best else options[0]
+
+
 def apply_shots(card, data):
     """MiniMax H3 video: the user's numbered shots are laid out in time (see plan_shots)."""
-    if card.get("family") != "MiniMax H3" or card.get("media") != "video" or card.get("task") not in ("t2v", "i2v", "long"):
+    if card.get("media") != "video":
         return data, ""
-    head, shots = parse_shots(data.get("prompt") or "")
-    if len(shots) < 2:
-        return data, ""
+    if not scenes_as_clips(card, data.get("res")):
+        # one clip per video here: numbered scenes are told as one story in order ("Scene 1:" labels mean nothing to these)
+        head, shots, kind = parse_shots(data.get("prompt") or "")
+        if len(shots) < 2 or kind == "time":
+            return data, ""
+        text = plan_shots(shots, head, 1.0, 1.0, None)[0]
+        return dict(data, prompt=text), "This engine makes one clip, so your %d scenes play one after another inside it." % len(shots)
     eff = SP.effective(card, hardware())
     res = data.get("res") or card.get("default_resolution")
     clip, safe = long_clip_choice(card, data)
@@ -2779,6 +2980,15 @@ def apply_shots(card, data):
         length = float(data.get("seconds") or 0)
     except (TypeError, ValueError):
         length = 0.0
+    # "first ... then ... finally" and separate paragraphs only become scenes when the video is long enough to be made
+    # in several clips anyway; in one short clip the model follows the order by itself
+    one = (eff.get("single") or {}).get(res) or clip
+    head, shots, kind = parse_shots(data.get("prompt") or "", loose=card.get("task") == "long" or length > one,
+                                    by_sentence=sentence_scenes(data))
+    if data.get("one_scene") is True and kind in ("sequence", "paragraphs"):
+        return data, ""
+    if len(shots) < 2 or kind == "time":       # time marks ("0-3s: ...") are already laid out: used exactly as written
+        return data, ""
     text, secs, seamless, note, per = plan_shots(shots, head, length, clip, top, safe)
     data = dict(data, prompt=text, seconds=secs, _shots=min(len(shots), MAX_GENERATIONS) if seamless else 0,
                 _shot_clip=per if seamless else None)
@@ -3031,6 +3241,33 @@ def family_sampler_hints(card):
     return {}
 
 
+def auto_words(data):
+    """Automatic reads everyday words, slang and typos and fills in what a basic prompt leaves out. Manual never does."""
+    return str(data.get("tune_mode") or "auto") != "manual" and not CRAFT.hands_off(data.get("prompt") or "")
+
+
+def smart_edit_plan(data, intent, n_images, painted):
+    """Ideogram 4.6 in Automatic: how Smart Edit reads this request, or None when the words go out as they are."""
+    intent = intent or ASSIST.swap_intent(data.get("prompt") or "", n_images)
+    if intent in ("head_swap", "face_swap", "body_swap", "restore"):
+        return None
+    typed = (data.get("prompt") or "").strip()
+    text = typed if data.get("understanding") is False else UND.apply_words(typed, DATA, data.get("workflow_id") or "")
+    # sentences you always add, or a LoRA's own words, have to be in what's sent: Smart Edit would drop them
+    if UND.apply_extra(text, DATA, data.get("workflow_id") or "") != text or lora_trigger_prompt(text, data.get("loras")) != text:
+        return None
+    try:
+        e = SMART.engine(object_info(), COMFY_ROOT)
+        if e is None:
+            return None
+        plan = SMART.read(IDEO.names(text) if n_images > 1 else text, n_images, e, painted)
+    except Exception:
+        log.exception("smart edit")
+        return None
+    log.info("smart edit: %s (%s)", plan["how"] or "your own words", plan["why"])
+    return plan if plan["how"] else None
+
+
 def submit_workflow_job(data):
     wid = data.get("workflow_id") or ""
     card, graph = WF.get(wid)
@@ -3088,7 +3325,8 @@ def submit_workflow_job(data):
     card = apply_effective(card, hw)
     needs = card.get("needs") or {}
     verdict = fit_verdict(card, hw)
-    if verdict["fit"] == "no":
+    manual = (data.get("tune_mode") or "") == "manual"
+    if verdict["fit"] == "no" and not manual:
         alt = card.get("alternative") or ""
         raise NeedsAction(verdict["reason"] + (" Try %s instead." % alt if alt else ""), "hardware", alternative=alt)
     # "ComfyUI modes" are this PC's own launcher (launch flags per mode). Without that launcher there is no mode to
@@ -3108,7 +3346,7 @@ def submit_workflow_job(data):
     # every other pixel (the inpaint path below), so their size, place, the framing and everyone around them can't change
     lock_note = ""
     if (not data.get("inpaint_mask") and images and card.get("edit_kind") == "krea_edit" and card.get("media") == "image"
-            and data.get("person_lock") is not False and person_lock_on()):
+            and (data.get("person_lock") is True or person_lock_on())):
         try:
             mask_url, lock_note = person_lock_mask(images[0], data.get("prompt") or "")
             if mask_url:
@@ -3137,7 +3375,7 @@ def submit_workflow_job(data):
         # faint pink lines from its grounded encoder (2026-11-16, side-profile turn). Other engines still need it.
         crop_rel, inpaint = inpaint_prepare(pre_id, images[0], data["inpaint_mask"], areas=data.get("inpaint_areas"),
                                             numbers=False, explicit=bool(data.get("inpaint_explicit")),
-                                            mark=card.get("edit_kind") != "krea_edit")
+                                            mark=card.get("edit_kind") != "krea_edit" and card.get("mark_area") is not False)
         images[0] = crop_rel
         intent = edit_intent(prompt)
         inpaint["intent"] = intent
@@ -3203,33 +3441,61 @@ def submit_workflow_job(data):
     # video made from pictures uses them as references (keeps who is who)
     # A video that STARTS from the picture (Image to video, Long image to video) is not a reference job: the
     # "pictures are references only, no base image" notes would contradict it (and land in the story's last shot).
+    plain = auto_words(data)      # Manual: your words as typed
+    understand = bool(plain and prompt and data.get("auto_assist") and not data.get("inpaint_mask"))
+    if understand and not is_image:
+        # moving pictures: slips fixed, and each action says how it moves, in place (scenes and times don't shift)
+        prompt = prompt_sent = PLAIN.video_text(prompt, len(images))
     video_starts_from_pic = (not is_image) and card.get("family") == "MiniMax H3" and card.get("task") in ("i2v", "long")
     if (prompt and data.get("auto_assist") and not data.get("inpaint_mask") and card.get("assist", True) is not False
-            and not video_starts_from_pic):
+            and not video_starts_from_pic and (is_image or images)):
         video_refs = (not is_image) and bool(images)
         a_mode = ("ref" if (data.get("ref_mode") or video_refs) else "edit") if images else "t2i"
         try:
             assist_info = ASSIST.build_assist_prompt(
                 prompt, data.get("image_roles"), n_images=len(images), ref_mode=bool(data.get("ref_mode")) or video_refs,
-                enabled=True, camera=camera if is_image else {}, mode=a_mode,
+                enabled=True, camera=camera if is_image else {}, mode=a_mode, plain=plain,
+                family=("qwen21_edit" if str(card.get("id") or "") == "qwen21_edit" else (dialect.get("id") or "")),
                 width=data.get("width"), height=data.get("height"))
             prompt_sent = assist_info["prompt"]
         except Exception as e:
             log.info("workflow assist skipped: %s", e)
             assist_info = None
+    if understand and images and card.get("edit_kind") == "krea_edit" and assist_info is None:
+        try:      # Krea 2 Edit: your words tidied + at most one short note (it was trained on single instructions)
+            assist_info = ASSIST.build_assist_prompt(prompt, data.get("image_roles"), n_images=len(images), enabled=True,
+                                                     mode="edit", style="krea_edit")
+            if assist_info["appended"]:
+                assist_info["prompt"] = assist_info["prompt"].replace("\n\n", " " if assist_info["prompt"].split("\n\n")[0].rstrip().endswith((".", "!", "?")) else ". ", 1)
+            prompt_sent = assist_info["prompt"]
+        except Exception as e:
+            log.info("plain words skipped: %s", e)
+            assist_info = None
+    if (prompt_sent and images and str(card.get("id") or "") == "qwen21_edit" and assist_info is None
+            and ASSIST.swap_intent(data.get("prompt") or "", len(images)) in ("head_swap", "face_swap")):
+        sw = ASSIST.swap_intent(data.get("prompt") or "", len(images))
+        prompt_sent = prompt_sent.rstrip(" .") + ". " + ASSIST.swap_note(sw, data.get("prompt") or "", len(images), family="qwen21_edit")
     if camera and prompt and (assist_info is None or not is_image):
         # a video gets motion wording ("slow push-in"), never the still-picture "re-shoot Picture 1" note
         try:
-            prompt_sent = CAMERA.apply_camera(prompt_sent, camera, mode="video" if not is_image else ("edit" if images else "t2i"))["prompt"]
+            if int(data.get("_shots") or 0) >= 2 and not CAMERA.already_has_block(prompt_sent, CAMERA.camera_block(camera, mode="video")):
+                blk = CAMERA.camera_block(camera, mode="video").strip().rstrip(".") + ". "
+                prompt_sent = (prompt_sent.replace("Always: ", "Always: " + blk, 1) if "Always: " in prompt_sent
+                               else "Always: " + blk + prompt_sent)
+            else:
+                prompt_sent = CAMERA.apply_camera(prompt_sent, camera, mode="video" if not is_image else ("edit" if images else "t2i"))["prompt"]
         except Exception:
             pass
     prompt_sent = PD.translate(prompt_sent, dialect)
     if card.get("media") == "image" and card.get("edit_kind") != "anypaint":
-        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=bool(images),
-                                       undressed=pic_undressed(data.get("images")))
+        hold = guard_on(data, "keep_clothing", len(images or []))
+        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=bool(images), hold=hold,
+                                       undressed=hold and pic_undressed(data.get("images")))
     prompt_sent = lora_trigger_prompt(prompt_sent, data.get("loras"))
     # Enhance: new pictures, videos and picture EDITS (inpaint keeps your own words: its area wording is exact)
+    own_writer = IDEO.own_writer(card, data)      # Ideogram 4.6, Quality: its own Magic Prompt, inside the workflow
     pe_on = bool(card.get("media") in ("image", "video") and prompt and data.get("pe") and card.get("enhance", True) is not False
+                 and not own_writer
                  and not (card.get("media") == "image" and data.get("inpaint_mask"))
                  and (slots.get("prompt") or []))
     seed = data.get("seed")
@@ -3248,24 +3514,35 @@ def submit_workflow_job(data):
     use_clips = bool(long_clip and round(long_secs / long_clip) >= 2
                      and (long_clip not in WF.PLANNER_CLIPS or int(data.get("_shots") or 0) >= 2 or bool(images)))
     long_raw = prompt_sent
+    opening = CRAFT.video_open(data.get("prompt") or "", from_picture=bool(images), single=not long_secs and not any((data.get("camera") or {}).values())) if (understand and not is_image) else ""
     if card.get("prompt_style") == "h3":
-        prompt_sent = WF.h3_wrap(prompt_sent, card.get("prompt_trigger") or "", long_secs)
+        prompt_sent = WF.h3_wrap(prompt_sent, card.get("prompt_trigger") or "", long_secs, said=data.get("prompt") if understand else None, plain=plain, opening=opening)
+    elif not is_image and understand and dialect.get("id") in ("ltx", "generic_video"):
+        # one paragraph: opening shot, your words, then the sounds (no music unless you ask for it)
+        asked = data.get("prompt") or ""
+        prompt_sent = CRAFT.ltx_prompt(prompt_sent, PLAIN.sounds(CRAFT.without_music(asked)), asked, opening)
     res = data.get("res") or card.get("default_resolution")
     if card.get("resolutions") and res not in card["resolutions"]:
         res = card.get("default_resolution") or card["resolutions"][0]
     aspect = data.get("aspect") or "16:9"
     if card.get("aspects") and aspect not in card["aspects"]:
-        aspect = card["aspects"][0]
+        aspect = nearest_aspect(aspect, card["aspects"], images[0] if images else None)
     seconds = data.get("seconds") or card.get("default_length")
     notes = [lock_note] if lock_note and data.get("inpaint_mask") else []
     if ext_note:
         notes.append(ext_note)
+    if manual and verdict["fit"] == "no":
+        notes.append("Manual: %s It may run out of memory." % verdict["reason"])
     cap = (card.get("limits") or {}).get(res)
-    if seconds and cap and float(seconds) > cap:
+    if seconds and cap and float(seconds) > cap and manual:
+        notes.append("Manual: %s s at %s is more than the %s s that fits this PC, so it may run out of memory." % (seconds, res, cap))
+    elif seconds and cap and float(seconds) > cap:
         notes.append("%s makes at most %s s at %s on this PC, so the clip is %s s." % (card.get("name"), cap, res, cap))
         seconds = cap
     if card.get("prompt_style") == "h3_frames":
         prompt_sent = WF.h3_frames(prompt_sent, len(images), seconds)
+        if understand:
+            prompt_sent = WF.h3_frames_sound(prompt_sent, data.get("prompt") or "")
     if card.get("prompt_suffix") and prompt_sent and card["prompt_suffix"] not in prompt_sent:
         prompt_sent = prompt_sent.rstrip(" .") + ". " + card["prompt_suffix"]
     width, height = data.get("width"), data.get("height")
@@ -3278,6 +3555,9 @@ def submit_workflow_job(data):
         aspect = "match"
     if card.get("size_rule"):
         width, height = WF.size_from_rule(card["size_rule"], res, aspect if aspect != "match" else "16:9")
+    if card.get("size_multiple") and width and height:
+        m = int(card["size_multiple"])
+        width, height = (max(1, int(round(float(v) / m))) * m for v in (width, height))
     neg_in = data.get("negative")
     try:
         cfg_now = float(data.get("cfg") or (card.get("defaults") or {}).get("cfg") or 1)
@@ -3287,6 +3567,8 @@ def submit_workflow_job(data):
         neg_in = CG.negative(neg_in, data.get("prompt") or "", "edit" if images else "t2i")
     if keep_q and (slots.get("negative") or []) and cfg_now > 1.05:
         neg_in = CG.negative_quality(neg_in, data.get("prompt") or "", "edit")
+    if not manual and MOSS.fits(card) and (slots.get("negative") or []):
+        neg_in = MOSS.negative(neg_in, data.get("prompt"), cfg_now)
     krea_extra_loras = []
     if card.get("edit_kind") == "krea_edit" and data.get("edit_intent") and len(images or []) >= 2:
         krea_extra_loras = krea_swap_pick(data, ASSIST.swap_intent(data.get("prompt") or "", len(images)))
@@ -3316,7 +3598,7 @@ def submit_workflow_job(data):
         "fps": data.get("fps"),
         "models": data.get("models") or {},
         "loras": [l for l in (data.get("loras") or []) if isinstance(l, dict)]
-                 + swap_loras(card, (assist_info or {}).get("intent"), data.get("loras")) + krea_extra_loras,
+                 + swap_loras(card, ((assist_info or {}).get("intent") or (ASSIST.swap_intent(data.get("prompt") or "", len(images)) if str(card.get("id") or "") == "qwen21_edit" else "")), data.get("loras")) + krea_extra_loras,
         "videos": media_in.get("videos") or [],
         "audios": media_in.get("audios") or [],
         # Auto mode only: the edit type the app read from the instruction (Krea 2 Edit knobs)
@@ -3326,6 +3608,21 @@ def submit_workflow_job(data):
     }
     g, used_seed = WF.fill(card, graph, values, APP_OUT + "/wf/" + card["id"])
     notes += values.pop("_lora_notes", None) or []
+    if card.get("fit_picture1"):
+        fit_picture1(card, g, images)
+    if IDEO.fits(card):
+        words = PD.translate(CAMERA.apply_camera(pe_input, camera, mode="edit" if images else "t2i")["prompt"] if camera else pe_input, dialect)
+        words = lora_trigger_prompt(words, data.get("loras"))
+        smart = None
+        if IDEO.smart_wanted(card, data, own_writer, pe_on, camera) and images:
+            smart = smart_edit_plan(data, (assist_info or {}).get("intent"), len(images), bool(inpaint))
+        IDEO.wire(g, data, boost_intent(data, assist_info, len(images)) if images else "", len(images),
+                  picture_size(images[0]) if images else None, own_writer, words, bool(inpaint), manual, camera)
+        if smart:
+            fit, lat = g["fit1"]["inputs"], g["lat"]["inputs"]
+            SMART.wire(g, smart, len(images), g["use_snap"]["inputs"]["switch"] is True,
+                       not inpaint and (fit["width"], fit["height"]) == (lat["width"], lat["height"]))
+        prompt_sent = g["prompt"]["inputs"]["value"]
     if data.get("_outpaint_pad"):
         for n in g.values():
             if n.get("class_type") == "AUSBOSS_NODES_ImageCropRotatePad":
@@ -3334,7 +3631,8 @@ def submit_workflow_job(data):
     lcp = None
     if use_clips:
         try:
-            lcp = WF.long_clip_prompts(g, long_raw, long_secs, long_clip, card.get("prompt_trigger") or "")
+            lcp = WF.long_clip_prompts(g, long_raw, long_secs, long_clip, card.get("prompt_trigger") or "",
+                                       said=data.get("prompt") or "", auto=plain, opening=opening)
             if lcp:
                 log.info("long video clip by clip: %s", lcp["desc"])
                 prompt_sent = lcp["plan"]          # what the job shows: Shot 1 (0-3s): ... Shot 2 (3-6s): ...
@@ -3383,6 +3681,13 @@ def submit_workflow_job(data):
         notes += WF.use_installed_models(g, object_info())
     except Exception as e:
         log.info("use_installed_models skipped: %s", e)
+    if graph_model(g) and graph_model(g) != wf_model:       # another model was used: file it under that one
+        wf_model = graph_model(g)
+        new_prefix = out_dir(engine_label(card), wf_model, kind_label(card)) + "/" + _seg(card["id"], "workflow")
+        for n in g.values():
+            if (n.get("inputs") or {}).get("filename_prefix") == wf_prefix:
+                n["inputs"]["filename_prefix"] = new_prefix
+        wf_prefix = new_prefix
     try:
         if nag_items:
             nag = WF.apply_nag(g, object_info(), nag_items, nag_verbs)
@@ -3397,6 +3702,27 @@ def submit_workflow_job(data):
         WF.repair_dangling(g, object_info(), hints=family_sampler_hints(card), notes=notes)
     except Exception as e:
         log.info("dangling-link repair skipped: %s", e)
+    if not manual and MOSS.fits(card):
+        MOSS.settings(g, object_info())
+    boosted = False
+    if CB.fits(card) and not inpaint and boost_wanted(data):      # off = the workflow is sent as it always was
+        try:
+            before = json.dumps(g, sort_keys=True)
+            prompt_sent = boost_workflow(card, g, data, values, images, assist_info, notes) or prompt_sent
+            boosted = json.dumps(g, sort_keys=True) != before
+        except Exception as e:
+            log.exception("consistency boost")
+            notes.append("Consistency boost had a problem (%s)." % str(e)[:120])
+    detail = False
+    if data.get("more_detail") and not manual and MD.fits(card):      # off = the workflow is sent as it always was
+        try:
+            oi = object_info()
+            if MD.NODE not in oi:
+                oi = object_info(force=True)      # ComfyUI may just have been restarted with the add-on
+            values["width"], values["height"] = MD.add(g, oi, combo_list(oi, "VAELoader", "vae_name"))
+            detail = True
+        except ValueError as e:
+            notes.append("Made without More detail: %s." % e)
     try:
         problems = validate_graph(g, object_info(), input_root=INPUT)
     except Exception as e:
@@ -3414,10 +3740,12 @@ def submit_workflow_job(data):
         "workflow_name": card.get("name") or "Workflow",
         "model_name": model_label(wf_model),
         "prompt": prompt_sent,
-        "prompt_user": (data.get("prompt") or "").strip() or prompt,   # what was typed (Reuse / Edit this refill it)
+        "clip_auto": plain, "clip_opening": opening,
+        "prompt_user": (data.get("_typed") or data.get("prompt") or "").strip() or prompt,   # what was typed (Reuse / Edit this refill it)
         "prompt_sent": prompt_sent,
         "status": "queued",
-        "graph": g,
+        "graph": g, "hold_clothes": data.get("keep_clothing") is True,
+        "more_detail": detail, "consistency": boosted, "own_writer": own_writer, "pe_mode": "quality" if own_writer else None,
         "t": time.time(),
         "images": [],
         "source_images": orig_images,
@@ -3443,6 +3771,9 @@ def submit_workflow_job(data):
         "pe": False,
         "camera": camera,
         "camera_mode": "video" if not is_image else None,
+        "seconds": float(seconds) if seconds and not is_image else None,
+        "res": res if card.get("resolutions") else None,
+        "aspect": aspect if not is_image else None,
         "models": {},
         "resolution_in": "",
         "long_clips": {"clip": long_clip, "total": long_secs} if use_clips else None,
@@ -3450,6 +3781,7 @@ def submit_workflow_job(data):
         "ref_extend_on": bool(use_clips and images and card.get("task") == "long" and card.get("family") == "MiniMax H3"),
         "ref_picture": images[0] if images else None,
         "_lcp": lcp,
+        "_trigger": card.get("prompt_trigger") or "",
     }
     if pe_on:
         pe_mode = "quality" if data.get("pe_mode") == "quality" else "fast"
@@ -3494,10 +3826,11 @@ def submit_workflow_job(data):
             "prompt_style": card.get("prompt_style") or "",
             "prompt_trigger": card.get("prompt_trigger") or "",
             "prompt_suffix": card.get("prompt_suffix") or "",
-            "frames_n": len(images), "seconds": seconds,
+            "frames_n": len(images), "seconds": seconds, "words_on": understand, "asked": data.get("prompt") or "", "opening": opening,
             "roles": (assist_info or {}).get("roles") or [],
             "ref_mode": bool(data.get("ref_mode")),
         })
+    job["estimate"] = (estimate_time(job) or {}).get("seconds")
     jobs[job["id"]] = job
     order.append(job["id"])
     with q_cv:
@@ -3506,17 +3839,221 @@ def submit_workflow_job(data):
     return job
 
 
-def defer_until_comfy(data):
+def _work_size(x):
+    """How much work a run is, next to others of the same workflow: steps x pixels x seconds."""
+    try:
+        steps = float(x.get("steps") or 1)
+    except (TypeError, ValueError):
+        steps = 1.0
+    px = None
+    try:
+        px = float(x.get("width") or 0) * float(x.get("height") or 0)
+    except (TypeError, ValueError):
+        pass
+    if not px and x.get("res"):
+        px = {"480p": 0.4, "576p": 0.6, "720p": 0.9, "768p": 1.0, "832p": 1.2, "1080p": 2.0}.get(str(x.get("res")), 1.0) * 1048576
+    if not px:
+        return None
+    try:
+        secs = float(x.get("seconds") or 1)
+    except (TypeError, ValueError):
+        secs = 1.0
+    return max(1.0, steps * px / 1048576.0 * secs * MD.work_factor(x))
+
+
+def estimate_time(x):
+    """About how long this will take, from your own last runs of the same workflow (nothing is guessed: no runs yet, no
+    estimate). x: workflow_id, mode, steps, width, height, res, seconds. -> {"seconds", "runs"} or None"""
+    wid, mode = x.get("workflow_id"), x.get("mode")
+    if wid == "builtin":
+        wid = None
+    rows = []
+    for it in gallery_all():
+        if not it.get("took") or (it.get("workflow_id") or None) != (wid or None) or (not wid and it.get("mode") != mode):
+            continue
+        rows.append((float(it["took"]), _work_size(it)))
+        if len(rows) >= 8:
+            break
+    if not rows:
+        return None
+    size = _work_size(x)
+    # loading the model is a fixed part, so half of a run is scaled only when its size really differs
+    guess = sorted(t * (0.15 + 0.85 * size / w if size and w else 1.0) for t, w in rows)
+    return {"seconds": int(round(guess[len(guess) // 2])), "runs": len(rows)}
+
+
+def estimate_request(data):
+    """The page's question, before a job exists: the same switch to the Long workflow that Generate would make."""
+    x = dict(data)
+    wid = str(x.get("workflow_id") or "")
+    if wid and wid != "builtin":
+        try:
+            card, graph = WF.get(wid)
+            x["workflow_id"] = route_extended(wid, card, graph, dict(x, _shots=x.get("scenes") or 0))[0]
+        except Exception:
+            return None
+        if x.get("more_detail") and x.get("width") and x.get("height"):
+            if MD.fits(card) and (x.get("tune_mode") or "") != "manual":
+                x["width"], x["height"] = MD.sizes(x["width"], x["height"])[2:]
+            else:
+                x["more_detail"] = False
+    return estimate_time(x)
+
+
+# ------------------------------------------------------------------ redo one scene of a finished video
+REDO_DIR = os.path.join(DATA, "scenes")
+
+
+def _aio_frames(seconds):
+    """Frames MiniMax H3 makes for a clip of this length (its own rule: 17 k + 5)."""
+    n = max(5, int(round(float(seconds) * 24)))
+    return n + (5 - n % 17) % 17
+
+
+def scene_start_frame(i, per):
+    """First frame of scene i (0 = the first) in a video made clip by clip: 39 frames of every later clip are the
+    overlap with the one before."""
+    return 0 if i <= 0 else _aio_frames(per) + (i - 1) * (_aio_frames(per + 39 / 24.0) - 39)
+
+
+def redo_save(job):
+    """Keep what is needed to remake a scene later. -> the scenes as shown in the app, or None for a one-clip video."""
+    lcp = job.get("_lcp") or job.get("_redo_lcp")
+    if not lcp or int(lcp.get("count") or 0) < 2 or job.get("test_run"):
+        return None
+    base = job.get("_redo_base") or (job.get("then_extend") or {}).get("base") or job.get("graph")
+    os.makedirs(REDO_DIR, exist_ok=True)
+    tmp = os.path.join(REDO_DIR, job["id"] + ".json")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"graph": base, "texts": lcp["texts"], "always": lcp.get("always") or "", "subject": lcp.get("subject") or "",
+                   "per": lcp["per"], "count": lcp["count"], "picture": job.get("ref_picture"), "trigger": job.get("prompt_trigger")
+                   or job.get("_trigger") or "", "auto": bool(job.get("clip_auto", True)), "opening": job.get("clip_opening") or ""}, fh, ensure_ascii=False)
+    return {"per": lcp["per"], "texts": lcp["texts"]}
+
+
+def redo_scene(data):
+    """Remake scene N of a finished video and everything after it (a later scene carries on from the one before, so it
+    can't stay as it was). The scenes before N are kept: the video is cut there and continued with Extend Video."""
+    import subprocess
+    it = gallery_get(str(data.get("id") or ""))
+    path = os.path.join(REDO_DIR, os.path.basename(str(data.get("id") or "")) + ".json")
+    if not it or not os.path.isfile(path):
+        raise ValueError("This video can't be redone scene by scene. Videos made before version 0.2.62 don't have the details it needs.")
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    try:
+        n = int(data.get("scene"))
+    except (TypeError, ValueError):
+        raise ValueError("Pick a scene first.")
+    if not 2 <= n <= int(d["count"]):
+        raise ValueError("Pick scene 2 or later. To redo scene 1, make the whole video again: every scene carries on from it.")
+    src = output_path(it.get("subfolder") or "", it["filename"])
+    if not src or not os.path.isfile(src):
+        raise ValueError("The video file isn't there any more.")
+    texts = list(d["texts"])
+    for k, t in (data.get("texts") or {}).items():
+        if str(k).isdigit() and n <= int(k) <= len(texts) and str(t).strip():
+            texts[int(k) - 1] = re.sub(r"\s+", " ", str(t)).strip()
+    per, count = float(d["per"]), int(d["count"])
+    story = ("Subject: %s. " % d["subject"] if d.get("subject") else "") + ("Always: %s. " % d["always"] if d.get("always") else "") \
+        + " ".join("%g-%gs: %s" % (round(i * per, 1), round((i + 1) * per, 1), t) for i, t in enumerate(texts))
+    g0 = copy.deepcopy(d["graph"])
+    lcp = WF.long_clip_prompts(g0, story, round(per * count, 1), per, d.get("trigger") or "", said=" ".join([d.get("always") or ""] + texts),
+                               auto=bool(d.get("auto", True)), opening=d.get("opening") or "")
+    if not lcp or lcp["count"] != count:
+        raise ValueError("Couldn't rebuild the scenes of this video.")
+    jid = uuid.uuid4().hex[:12]
+    folder = os.path.join(INPUT, "ComfyStudio", "_extend")
+    os.makedirs(folder, exist_ok=True)
+    ff = pc_browse.FFMPEG or "ffmpeg"
+    flags = 0x08000000 if os.name == "nt" else 0
+    cut = os.path.join(folder, jid + "_cut.mp4")
+    frames = scene_start_frame(n - 1, per)
+    subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-frames:v", str(frames), "-t", "%.4f" % (frames / 24.0),
+                    "-c:v", "libx264", "-crf", "6", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", cut],
+                   check=True, timeout=600, creationflags=flags)
+    rel = "ComfyStudio/_extend/%s_keep.mov" % jid
+    _exact_av_copy(cut, os.path.join(INPUT, rel.replace("/", os.sep)))
+    try:
+        os.remove(cut)
+    except OSError:
+        pass
+    pic = d.get("picture")
+    if not pic or not os.path.isfile(os.path.join(INPUT, pic.replace("/", os.sep))):
+        pic = "ComfyStudio/_extend/%s_ref.png" % jid          # no start picture: the person as they look in scene 1
+        subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", "-ss", "%.3f" % (per / 2.0), "-i", src, "-frames:v", "1",
+                        os.path.join(INPUT, pic.replace("/", os.sep))], check=True, timeout=120, creationflags=flags)
+    seed = random.randint(1, 2 ** 50)
+    for x in g0.values():
+        if x.get("class_type") == "MiniMaxH3AIO":
+            x["inputs"]["seed"] = seed
+    prefix = next((x["inputs"].get("filename_prefix") for x in g0.values() if x.get("class_type") == "SaveVideo"), None)
+    g = WF.ref_extend_graph({"base": g0, "prompts": list(lcp["prompts"][n - 1:]), "per": per, "picture": pic}, rel, prefix,
+                            lock_camera=not WF.CAMERA_MOVE_RX.search(" ".join(texts)))
+    CB.extend_turbo(g, combo_list(object_info(), "LoraLoaderModelOnly", "lora_name"))
+    problems = validate_graph(g, object_info(), input_root=INPUT)
+    if problems:
+        raise explain_problems(g, problems)
+    job = {
+        "id": jid, "mode": "t2i", "media": "video", "task": it.get("task") or "long", "workflow_id": it.get("workflow_id"),
+        "workflow_name": it.get("workflow_name"), "model_name": it.get("model_name"), "prompt": lcp["plan"],
+        "prompt_user": "\n".join("Scene %d: %s" % (i + 1, t) for i, t in enumerate(texts)), "prompt_sent": lcp["plan"],
+        "status": "queued", "graph": g, "t": time.time(), "images": [], "source_images": [], "alias_warnings": [],
+        "note": "Scene %d%s redone. The scenes before it are kept." % (n, "" if n == count else " to %d" % count),
+        "message": "Waiting to start…", "progress": 0, "progress_max": 0, "error": "", "prompt_id": None, "seed": seed,
+        "steps": it.get("steps"), "cfg": it.get("cfg"), "width": it.get("width"), "height": it.get("height"), "pe": False,
+        "camera": {}, "models": {}, "resolution_in": "", "seconds": it.get("seconds"), "res": it.get("res"), "aspect": it.get("aspect"),
+        "_redo_lcp": lcp, "_redo_base": g0, "ref_picture": pic, "_trigger": d.get("trigger") or "", "no_timing": True,
+    }
+    jobs[jid] = job
+    order.append(jid)
+    with q_cv:
+        job_q.append(jid)
+        q_cv.notify()
+    return job
+
+
+def can_auto_switch(data, e):
+    """Auto only, and only while nothing runs or waits (in the app or in ComfyUI): a restart never drops a job."""
+    if e.code != "profile" or not e.extra.get("can_switch") or (data.get("tune_mode") or "") != "auto":
+        return False
+    if any(j.get("status") in ("queued", "waiting_comfy", "running", "enhancing") for j in list(jobs.values())):
+        return False
+    q = comfy_queue()
+    return bool(q) and not q.get("queue_running") and not q.get("queue_pending")
+
+
+def _switch_and_wait(ph, profile):
+    """Restart ComfyUI in the mode a video needs and wait for it. Returns "" when ready, else why not."""
+    try:
+        switch_comfy_profile(profile)
+    except ValueError as e:
+        return str(e)
+    t0 = time.time()
+    while time.time() - t0 < 300:
+        if ph.get("status") == "cancelled":
+            return "cancelled"
+        time.sleep(3)
+        try:
+            if time.time() - t0 > 12 and comfy_up() and hardware().get("profile") == profile:
+                return ""
+        except Exception:
+            pass
+    return "ComfyUI didn't come back in %s within 5 minutes. Check it on the PC, then try again." % PROFILE_NAMES.get(profile, profile)
+
+
+def defer_until_comfy(data, profile=None):
     """Generate pressed while ComfyUI is stopped: a placeholder job ("Starting ComfyUI...") is shown at once; ComfyUI
     is started, and when it answers the real job is built under the same id and queued as usual."""
     ph = {"id": uuid.uuid4().hex[:12], "mode": data.get("mode") or "t2i", "status": "waiting_comfy",
-          "message": "Starting ComfyUI\u2026 (about a minute)", "prompt": data.get("prompt") or "",
+          "message": ("Switching ComfyUI to %s\u2026 (about a minute)" % PROFILE_NAMES.get(profile, profile)) if profile
+          else "Starting ComfyUI\u2026 (about a minute)", "prompt": data.get("prompt") or "",
           "prompt_user": data.get("prompt") or "", "t": time.time(), "media": "image"}
     jobs[ph["id"]] = ph
     order.append(ph["id"])
 
     def work():
-        err = ensure_comfy(ph)
+        err = _switch_and_wait(ph, profile) if profile else ensure_comfy(ph)
         if ph.get("status") == "cancelled" or err == "cancelled":
             return
         if err:
@@ -3583,12 +4120,15 @@ def apply_wf_enhanced_prompt(job):
     for s in job.get("pe_keep_tail") or []:      # e.g. Krea's "Preserve the exact facial identity."
         if s.lower().rstrip(" .") not in text.lower():
             text = text.rstrip(" .") + ". " + s
+    if job.get("words_on") and job.get("dialect") in ("minimax_h3_video", "ltx", "generic_video"):
+        text = CRAFT.no_music(text, job.get("asked") or "")       # the rewrite may not add music you didn't ask for
     text = PD.translate(text, dialect)
     text = lora_trigger_prompt(text, job.get("pe_loras"))   # the rewrite would otherwise drop LoRA trigger words
     lc = job.get("long_clips")
     if lc and job.get("graph"):
         try:
-            lcp = WF.long_clip_prompts(job["graph"], text, lc["total"], lc["clip"], job.get("prompt_trigger") or "")
+            lcp = WF.long_clip_prompts(job["graph"], text, lc["total"], lc["clip"], job.get("prompt_trigger") or "",
+                                       said=job.get("asked"), auto=bool(job.get("words_on")), opening=job.get("opening") or "")
             if lcp:
                 job["_lcp"] = lcp
                 for slot in job.get("wf_prompt_slots") or []:      # the (unused) planner story box: keep it in step
@@ -3600,9 +4140,13 @@ def apply_wf_enhanced_prompt(job):
         except Exception as e:
             log.info("clip-by-clip long video (enhanced) skipped: %s", e)
     if job.get("prompt_style") == "h3":
-        text = WF.h3_wrap(text, job.get("prompt_trigger") or "", job.get("video_long_secs") or 0)
+        text = WF.h3_wrap(text, job.get("prompt_trigger") or "", job.get("video_long_secs") or 0, plain=bool(job.get("words_on")), asked=job.get("asked"))
+    elif job.get("words_on") and dialect.get("id") in ("ltx", "generic_video"):
+        text = CRAFT.ltx_prompt(text, PLAIN.sounds(CRAFT.without_music(job.get("asked") or "")), job.get("asked") or "")
     elif job.get("prompt_style") == "h3_frames":
         text = WF.h3_frames(text, job.get("frames_n") or 1, job.get("seconds"))
+        if job.get("words_on"):
+            text = WF.h3_frames_sound(text, job.get("asked") or "")
     if job.get("prompt_suffix") and job["prompt_suffix"] not in text:
         text = text.rstrip(" .") + ". " + job["prompt_suffix"]
     for slot in job.get("wf_prompt_slots") or []:
@@ -4760,7 +5304,9 @@ def submit_char_swap(data, why="picked"):
         # completed by the worker (finding the people takes a few seconds): swap_prepare()
         "swap_plan": {"image": images[0], "refs": refs, "picks": picks, "picks_mp": sw.get("picks_mp"), "settings": s,
                       "seed": seed, "override": override, "prefix": prefix, "prompt_user": prompt_user,
-                      "picked_people": sw.get("people") or []},
+                      "picked_people": sw.get("people") or [],
+                      "overrides": data.get("overrides") if isinstance(data.get("overrides"), dict) else {},
+                      "models": data.get("models") if why == "picked" and isinstance(data.get("models"), dict) else {}},
     }
     jobs[job["id"]] = job
     order.append(job["id"])
@@ -4796,6 +5342,16 @@ def swap_prepare(job):
     g, prompt = CSW.build_graph(_swap_base(), plan["image"], plan["refs"][:len(picks)], picks, s, plan["seed"],
                                 plan.get("override") or "", plan["prefix"])
     oi = object_info()
+    try:
+        card, base = WF.get(CSW.CARD_ID)
+        for i, m in enumerate((card.get("slots") or {}).get("models") or []):
+            pick, node = (plan.get("models") or {}).get(str(i)), g.get(str(m.get("node")))
+            if pick and node and pick in (combo_list(oi, m.get("class_type"), m.get("input")) or []):
+                node["inputs"][m["input"]] = pick
+        if plan.get("overrides"):
+            WF.apply_overrides(g, plan["overrides"], WF.workflow_knobs(card, base, oi))
+    except Exception as e:
+        log.info("swap board values skipped: %s", e)
     try:
         WF.fix_moved_files(g, oi)
         for n_ in WF.use_installed_models(g, oi) or []:
@@ -4868,13 +5424,14 @@ def submit_job(data):
         data["prompt"] = strip_lora_weights(data["prompt"])
         # a prompt reused from a painted-area edit already carries the instruction: back to the person's own words
         data["prompt"] = unwrap_instruction(data["prompt"])
-    # a removal ("remove the person ...") with LoRAs still selected: a body / character LoRA makes the model redraw
-    # the person (new hair, a new body) instead of removing them, and no LoRA helps a removal - leave them out
+        if data.get("auto_assist") is not False and auto_words(data):
+            data["_typed"] = data["prompt"]             # what the gallery and Reuse show
+            data["prompt"] = WORDS.plain_english(UND.apply_words(data["prompt"], DATA, data.get("workflow_id") or "builtin")
+                                                 if data.get("understanding") is not False else data["prompt"])
+    # a removal with LoRAs selected: they stay (your pick), with a plain tip about what they can do to it
     removal_note = ""
     if (data.get("images") or []) and (data.get("loras") or []) and edit_intent(data.get("prompt") or "") == "remove":
-        removal_note = ("Your LoRAs were left out of this removal: they make the model redraw people instead of "
-                        "removing them.")
-        data["loras"] = []
+        removal_note = "Tip: if it isn't removed cleanly, try again without LoRAs (some redraw the person)."
     face_plan = None
     if str(data.get("mode") or "").strip().lower() not in ("workflow", "wf"):
         try:
@@ -4885,8 +5442,7 @@ def submit_job(data):
     if str(data.get("mode") or "").strip().lower() in ("workflow", "wf"):
         job = submit_workflow_job(data)
         if removal_note:
-            job["note"] = (removal_note + " " + (job.get("note") or "")).strip()
-            job["message"] = removal_note
+            job["note"] = ((job.get("note") or "") + " " + removal_note).strip()
         return job
     mode = (data.get("mode") or "t2i").strip().lower()
     if mode in ("text-to-image", "txt2img", "t2i"):
@@ -4941,12 +5497,13 @@ def submit_job(data):
     prompt_user = prompt
     prompt_sent = prompt
     hold_size, size_note, native_from = None, "", None
+    outpaint, boosted, boost_notes = None, False, []
     if mode == "t2i":
         images = []
         if auto_assist or camera:
             assist_info = ASSIST.build_assist_prompt(
                 prompt_user, image_roles=roles, n_images=0, ref_mode=False,
-                enabled=bool(auto_assist), camera=camera, mode="t2i",
+                enabled=bool(auto_assist), camera=camera, mode="t2i", plain=auto_words(data), family="minimax_h3_image",
             )
             prompt_sent = assist_info.get("prompt") or prompt_user
         if guard_on(data, "keep_clothing", 0) and (assist_info or {}).get("intent") not in ("body_swap", "subject_into_environment", "clothing_transfer"):
@@ -4955,8 +5512,9 @@ def submit_job(data):
         prompt_sent, _hg = CG.apply_headgear(prompt_sent, data.get("prompt") or "", "edit" if mode == "edit" else "t2i")
         if data.get("understanding") is not False:
             prompt_sent = UND.apply_extra(prompt_sent, DATA, "builtin")
-        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=(mode == "edit"),
-                                       undressed=pic_undressed(data.get("images")) if mode == "edit" else False)
+        hold = mode == "edit" and guard_on(data, "keep_clothing", len(images or []))
+        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=(mode == "edit"), hold=hold,
+                                       undressed=hold and pic_undressed(data.get("images")))
         prompt_sent = lora_trigger_prompt(prompt_sent, data.get("loras"))
         graph, meta = build_main_graph(mode, prompt_sent, resolution, seed, steps, models, images, input_size, ref_mode=False)
         apply_file_choices(graph, "builtin")
@@ -5003,8 +5561,15 @@ def submit_job(data):
             else:
                 prompt_user = (prompt_user.rstrip(" .") + ". Keep the framing, lighting, colours and edges of <Picture 1> "
                                "the same so the change blends in seamlessly.")
+        try:
+            outpaint = boost_outpaint(data, mode, images, resolution, models, boost_notes)
+        except Exception as e:
+            log.exception("outpaint helper")
+            boost_notes.append("Consistency boost had a problem (%s), so this was made without it." % str(e)[:120])
+        if outpaint:
+            resolution, pe = "%dx%d" % outpaint["draw"], False      # the LoRA knows one wording: Enhance would lose it
         input_size = picture_size(images[0])
-        if not inpaint and not ref_mode and edit_intent(prompt_user) == "remove":
+        if not outpaint and not inpaint and not ref_mode and edit_intent(prompt_user) == "remove" and guard_on(data, "native_size", len(images)):
             # tested 2026-11-20: "Remove the person" removed them at 2 MP but left them in at 4 and 8 MP (H3 copies a
             # big Picture 1 too closely). Make it at 2 MP; removal_upscale brings it back to this size with the
             # photo's own detail.
@@ -5019,7 +5584,7 @@ def submit_job(data):
             except Exception as e:
                 log.info("removal size: %s", e)
         native_from = None
-        if (not hold_size and not inpaint and not ref_mode and input_size and input_size[0]
+        if (not outpaint and not hold_size and not inpaint and not ref_mode and input_size and input_size[0]
                 and guard_on(data, "native_size", len(images or []))):
             # tested 2026-11-21: a 12 MP edit of a 1.9 MP photo redrew the whole person (body, room, light), because
             # H3 shrinks Picture 1 back to its own working size and the two no longer line up. Make the edit at
@@ -5051,7 +5616,7 @@ def submit_job(data):
             appearances = [None] * len(images)
         assist_info = ASSIST.build_assist_prompt(
             prompt_user, image_roles=roles, n_images=n_imgs, ref_mode=ref_mode,
-            enabled=bool(auto_assist), camera=camera, mode=edit_kind,
+            enabled=bool(auto_assist), camera=camera, mode=edit_kind, plain=auto_words(data), family="minimax_h3_image",
             aspect=None, width=assist_w, height=assist_h, resolution=resolution,
             appearances=appearances,
         )
@@ -5084,8 +5649,11 @@ def submit_job(data):
             prompt_sent, _qg = CG.apply_quality(prompt_sent, data.get("prompt") or "", "edit")
         if data.get("understanding") is not False:
             prompt_sent = UND.apply_extra(prompt_sent, DATA, "builtin")
-        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=(mode == "edit"),
-                                       undressed=pic_undressed(data.get("images")) if mode == "edit" else False)
+        hold = mode == "edit" and guard_on(data, "keep_clothing", len(images or []))
+        prompt_sent = head_cover_final(prompt_sent, data.get("prompt") or "", edit=(mode == "edit"), hold=hold,
+                                       undressed=hold and pic_undressed(data.get("images")))
+        if outpaint:
+            prompt_sent = outpaint["prompt"]
         prompt_sent = lora_trigger_prompt(prompt_sent, data.get("loras"))
         graph, meta = build_main_graph(mode, prompt_sent, resolution, seed, steps, models, images, input_size, ref_mode=ref_mode)
         apply_file_choices(graph, "builtin")
@@ -5104,6 +5672,16 @@ def submit_job(data):
     model_notes = [n for n in (removal_note, size_note) if n]
     if user_loras:
         WF.inject_loras(graph, user_loras, notes=model_notes)
+    if outpaint:
+        boosted = CB.outpaint_graph(graph, outpaint["pad"], outpaint["done"], outpaint["draw"],
+                                    [outpaint["size"][0] + outpaint["pad"]["left"] + outpaint["pad"]["right"],
+                                     outpaint["size"][1] + outpaint["pad"]["top"] + outpaint["pad"]["bottom"]], outpaint["lora"])
+        meta.update(output_width=outpaint["done"][0], output_height=outpaint["done"][1])
+    elif mode == "edit" and not inpaint and boost_wanted(data):
+        stem = CB.h3_edit(data.get("prompt") or "", boost_intent(data, assist_info, len(images)), graph_model(graph))
+        lora = boost_file(stem, boost_notes) if stem else ""
+        boosted = bool(lora) and CB.attach(graph, WF._model_source(graph), lora, 1.0)
+    model_notes += boost_notes
     if isinstance(assist_info, dict):
         pe_system_extra = ASSIST.pe_system_addon(assist_info)
         pe_task_extra = ASSIST.pe_task_prefix(assist_info)
@@ -5139,7 +5717,7 @@ def submit_job(data):
             log.info("PE skipped: %s", " | ".join(pe_problems[:4]))
             pe = False
             model_notes.append("The Prompt Enhancer can't run on this PC yet (its model isn't installed), so your own "
-                               "prompt was used. Pick a Prompt Enhancer model in Settings, or download one.")
+                               "prompt was used. Pick a Prompt Enhancer model under Engine, or download one.")
     prompt = prompt_sent
     try:
         model_notes += WF.use_installed_models(graph, object_info())
@@ -5166,18 +5744,19 @@ def submit_job(data):
         "message": " ".join(model_notes) or "Waiting to start…",
         "note": " ".join(model_notes),
         "hold_size": hold_size,
-        "native_size": bool(mode == "edit" and native_from and hold_size),
+        "native_size": bool(mode == "edit" and native_from and hold_size), "hold_clothes": data.get("keep_clothing") is True,
         "then_face": face_plan,
         "progress": 0,
         "progress_max": 0,
         "error": "",
         "prompt_id": None,
+        "consistency": boosted,
         "sampler_name": (models or {}).get("sampler_name") or graphs.DEFAULTS["sampler_name"],
         "scheduler": (models or {}).get("scheduler") or graphs.DEFAULTS["scheduler"],
         "cfg": (models or {}).get("cfg") if (models or {}).get("cfg") not in (None, "") else graphs.DEFAULTS["cfg"],
         **meta,
     }
-    job["prompt_user"] = prompt_user
+    job["prompt_user"] = (data.get("_typed") or "").strip() or prompt_user
     job["prompt_sent"] = prompt_sent
     if inpaint:
         job["inpaint"] = inpaint
@@ -5327,6 +5906,23 @@ def _exact_av_copy(src, dst, fps=24.0):
     return dst
 
 
+def last_frame_upload(full):
+    """The last frame of a video as a new picture, so a video can be carried on (or its last moment edited)."""
+    import subprocess
+    tmp = os.path.join(DATA, "_last_%s.png" % uuid.uuid4().hex[:8])
+    try:
+        subprocess.run([pc_browse.FFMPEG or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-sseof", "-1", "-i", full,
+                        "-update", "1", tmp], check=True, timeout=120, creationflags=0x08000000 if os.name == "nt" else 0)
+        return LIB.copy_output_to_input(tmp, INPUT, INPUT_SUB, save_upload)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Couldn't read the last frame of that video.")
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def _start_ref_extend(job):
     """Pass 2 of a long video from a picture: copy Shot 1's clip into ComfyUI's input folder and queue Extend Video
     (the clip as Video 1, the original picture as Picture 1 = reference). Returns the new prompt id."""
@@ -5343,6 +5939,7 @@ def _start_ref_extend(job):
             break
     asked = " ".join(str(job.get(k) or "") for k in ("prompt_user", "prompt"))
     g2 = WF.ref_extend_graph(job["then_extend"], rel, save_prefix, lock_camera=not WF.CAMERA_MOVE_RX.search(asked))
+    CB.extend_turbo(g2, combo_list(object_info(), "LoraLoaderModelOnly", "lora_name"))
     resp = comfy("POST", "/prompt", {"prompt": g2, "client_id": CLIENT_ID}, timeout=60)
     pid = resp.get("prompt_id") or resp.get("promptId")
     if not pid:
@@ -5363,7 +5960,9 @@ def _wait_for_job(job):
     pid = job["prompt_id"]
     t0 = time.time()
     lost = {}
-    while time.time() - t0 < 60 * 40:
+    # no time limit: a long video, or a job waiting behind others, can take hours. _prompt_lost ends the wait when ComfyUI
+    # closed or no longer has the job (the old 40 minute limit lost finished videos: they never reached the Library)
+    while True:
         if job["status"] == "cancelled":
             return
         ev = done_events.get(pid)
@@ -5375,6 +5974,12 @@ def _wait_for_job(job):
                     hist = {}
                 entry = hist.get(pid) or (next(iter(hist.values())) if hist else {})
                 job["images"] = _collect_images(entry)
+                if "magic_text" in (job.get("graph") or {}):      # what Ideogram's Magic Prompt (or Smart Edit) wrote
+                    wrote = (((entry.get("outputs") or {}).get("magic_text") or {}).get("text") or [""])[0]
+                    if job.get("own_writer"):
+                        job["enhanced_prompt"] = wrote if isinstance(wrote, str) else ""
+                    elif isinstance(wrote, str) and wrote:         # not Enhance: it's simply what was sent
+                        job["prompt"] = job["prompt_sent"] = wrote
                 if job["images"] and job.get("inpaint") and not job["inpaint"].get("native"):
                     try:
                         inpaint_finish(job)
@@ -5416,6 +6021,15 @@ def _wait_for_job(job):
                     rec = LIB.library_record(job, OUTPUT, APP_OUT, INPUT)
                     first = (job.get("images") or [{}])[0]
                     rec["media"] = first.get("kind") or job.get("media") or "image"
+                    if job.get("t_run") and not job.get("no_timing"):
+                        rec["took"] = round(time.time() - job["t_run"], 1)
+                    for k in ("seconds", "res", "aspect", "more_detail", "consistency"):
+                        if job.get(k):
+                            rec[k] = job[k]
+                    try:
+                        rec["scenes"] = redo_save(job)
+                    except Exception:
+                        log.exception("scenes of %s not kept", job.get("id"))
                     if job.get("workflow_id"):
                         rec.update(workflow_id=job["workflow_id"], workflow_name=job.get("workflow_name"), task=job.get("task"),
                                    model_name=job.get("model_name"))
@@ -5460,6 +6074,7 @@ def _wait_for_job(job):
             return
         # live progress
         if live.get("prompt_id") == pid:
+            job.setdefault("t_run", time.time())           # it started (not: it was queued)
             job["progress"] = live.get("value") or 0
             job["progress_max"] = live.get("max") or 0
             job["node"] = live.get("node")
@@ -5495,9 +6110,6 @@ def _wait_for_job(job):
         except Exception:
             pass
         time.sleep(0.4)
-    job["status"] = "error"
-    job["error"] = "Timed out waiting for ComfyUI. The run may still be going in ComfyUI itself."
-    job["t_done"] = time.time()
 
 
 class _NotReady(Exception):
@@ -6470,6 +7082,35 @@ def save_upload(data, fname):
     return {"name": rel, "filename": name, "width": w, "height": h, "url": "/api/input?name=" + urllib.parse.quote(rel)}
 
 
+_size_cache = {}
+
+
+def real_size(it):
+    """(width, height) of the saved file itself. The size noted with a job is what was asked for: it can be missing
+    (older items) or a little off (models round it), and the page needs the true shape to frame a picture."""
+    key = (it.get("subfolder") or "", it.get("filename") or "")
+    if key in _size_cache:
+        return _size_cache[key]
+    size, full = None, output_path(*key) if key[1] else None
+    try:
+        if full and os.path.isfile(full):
+            if os.path.splitext(full)[1].lower() in VIDEO_EXT:
+                size = None                      # a video's own size is noted correctly when it is made
+            else:
+                with open(full, "rb") as fh:
+                    b = fh.read(24)
+                if b[:8] == b"\x89PNG\r\n\x1a\n":
+                    size = (int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big"))
+                else:
+                    from PIL import Image
+                    with Image.open(full) as im:
+                        size = im.size
+            _size_cache[key] = size
+    except Exception:
+        size = None
+    return size
+
+
 def make_thumb(full, size=384):
     cache = os.path.join(THUMBS, hashlib.sha1((full + "|s%d|%s|" % (size, THUMB_CACHE_VER) + str(os.path.getmtime(full))).encode()).hexdigest() + ".jpg")
     if os.path.isfile(cache):
@@ -6621,7 +7262,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self._get()
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionError):
             pass
         except Exception as e:
             log.exception("GET")
@@ -6633,7 +7274,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             self._post()
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionError):
             pass
         except ValueError as e:
             self.j({"error": str(e)}, 400)
@@ -6676,7 +7317,7 @@ class H(BaseHTTPRequestHandler):
             hw = hardware()
             for c in WF.list_cards():
                 it = {k: c.get(k) for k in ("id", "name", "family", "task", "media", "source", "picture_count", "missing_nodes",
-                                            "saved", "description", "picture_min", "picture_max", "lengths", "default_length",
+                                            "saved", "description", "picture_min", "picture_max", "lengths", "default_length", "tune",
                                             "resolutions", "default_resolution", "aspects", "limits", "needs", "builtin", "alternative")}
                 sl = c.get("slots") or {}
                 it["has"] = {"seed": bool(sl.get("seed")), "negative": bool(sl.get("negative")),
@@ -6698,16 +7339,20 @@ class H(BaseHTTPRequestHandler):
                     oi_now = {}
                 it["missing_custom"] = sorted({x["class_type"] for x in req.get("custom_nodes") or [] if oi_now and x["class_type"] not in oi_now})
                 it["missing_models"] = [m["file"] for m in req.get("loras") or [] if not _model_size_gb(m["file"])]
+                it["missing_main"] = missing_main_models(c, oi_now)
                 it["requires"] = {"models": [m["file"] for m in req.get("loras") or []],
                                   "custom_nodes": sorted({x.get("module") or x["class_type"] for x in req.get("custom_nodes") or []})}
                 items.append(it)
             return self.j({"items": items, "tasks": WF.TASKS, "hardware": hw})
         if path == "/api/workflow":
+            if (q.get("id") or [""])[0] == "builtin":
+                return self.j({"card": {"id": "builtin", "name": "MiniMax H3 (built-in)"}, "knobs": [], "board": BOARD.builtin()})
             try:
                 card, _graph = WF.get((q.get("id") or [""])[0])
             except ValueError as e:
                 return self.j({"error": str(e)}, 404)
-            card = apply_effective(card, hardware())
+            clips = scenes_as_clips(card)
+            card = dict(apply_effective(card, hardware()), scene_clips=clips)
             if card.get("media") == "image":
                 # the user decides how big: up to 100 MP on any image engine; the model family's usual range
                 # (MOSS 1-2 MP, MiniMax H3 2-8 MP ...) is only shown as "recommended"
@@ -6719,9 +7364,20 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 log.info("workflow knobs: %s", e)
                 knobs = []
+            try:
+                board = BOARD.build(card, _graph, object_info(), knobs)
+            except Exception as e:
+                log.info("workflow board: %s", e)
+                board = None
             card["lora_family"] = lora_family_for(card)
             card["camera_edit"] = CAMERA.edit_family(card)
-            return self.j({"card": card, "options": _wf_model_options(card), "summary": WF.summary(card), "knobs": knobs})
+            card["consistency"] = CB.fits(card)
+            if MD.fits(card) and MD.parts(_graph):
+                try:
+                    card["more_detail"] = "ready" if MD.NODE in object_info() else "restart"
+                except Exception:
+                    card["more_detail"] = "restart"
+            return self.j({"board": board, "card": card, "options": _wf_model_options(card, _graph), "summary": WF.summary(card), "knobs": knobs})
         if path == "/api/news/remote":
             return self.j(dict(news_remote(), version=UPD.app_version()))
         if path == "/api/swap/status":
@@ -6825,7 +7481,7 @@ class H(BaseHTTPRequestHandler):
                         + (["edit"] if int(card.get("picture_max") or 0) > 0 else [])
                     if PD.for_card(card).get("id") != "minimax_h3_image":
                         tpl_media = graphs.GENERIC_MEDIA      # edits for other models: plain instruction
-                if not applies:
+                if not applies or IDEO.own_writer(card, {"pe": True, "pe_mode": pe_mode}):      # (Magic Prompt has its own, fixed)
                     modes = []
                 if media == "video":
                     tpl_media = "video"
@@ -6963,6 +7619,8 @@ class H(BaseHTTPRequestHandler):
                 return self.j({"error": str(e)}, 400)
             w, h = spec.get("width"), spec.get("height")
             ow, oh = spec.get("output_width") or w, spec.get("output_height") or h
+            if ow and oh and (q.get("more_detail") or [""])[0] == "1":
+                ow, oh = MD.sizes(ow, oh)[2:]
             info = graphs.describe_size(ow, oh) if ow and oh else {"width": None, "height": None, "mp": None}
             info["width"] = ow
             info["height"] = oh
@@ -7038,6 +7696,9 @@ class H(BaseHTTPRequestHandler):
                 d.pop("assist_preview", None)
                 if d.get("prompt_sent") == d.get("prompt"):
                     d.pop("prompt_sent", None)
+                size = real_size(it)
+                if size and size[0] and size[1]:
+                    d["pw"], d["ph"] = size
                 items.append(d)
                 if len(items) >= 5000:       # was 200: older pictures were missing from the Library
                     break
@@ -7523,6 +8184,13 @@ class H(BaseHTTPRequestHandler):
                 return self.j(NM.install([str(x) for x in (data.get("packs") or [])][:12]))
             except Exception as e:
                 return self.j({"error": "Install failed: %s" % e}, 500)
+        if path == "/api/estimate":
+            return self.j(estimate_request(data if isinstance(data, dict) else {}) or {})
+        if path == "/api/scenes/redo":
+            try:
+                return self.j({"job": job_view(redo_scene(data))})
+            except ValueError as e:
+                return self.j({"error": str(e)}, 400)
         if path == "/api/upscale":
             try:
                 return self.j({"job": job_view(upscale_submit(data))})
@@ -7623,10 +8291,16 @@ class H(BaseHTTPRequestHandler):
             try:
                 job = submit_job(data)
             except NeedsAction as e:
+                if can_auto_switch(data, e):
+                    return self.j({"job": job_view(defer_until_comfy(data, e.extra.get("profile")))})
                 return self.j(dict({"error": str(e), "code": e.code}, **e.extra), 409)
             except ValueError as e:
                 return self.j({"error": str(e)}, 400)
             return self.j({"job": job_view(job)})
+        if path == "/api/scenes":
+            # the Scenes panel: the prompt as scenes, plus a length / resolution asked for in plain words
+            txt = str(data.get("text") or "")[:20000]
+            return self.j(dict(SC.parse(txt, data.get("loose") is not False, data.get("by_sentence") is True), wishes=SC.wishes(txt)))
         if path == "/api/aliases":
             loaded = data.get("loaded") or data.get("slots") or []
             prompt = data.get("prompt") or ""
@@ -7663,6 +8337,11 @@ class H(BaseHTTPRequestHandler):
             camera = data.get("camera") or {}
             mode = data.get("mode") or ("ref" if ref_mode else "edit")
             loaded = set(range(1, max(n, 0) + 1))
+            plain = auto_words(data)
+            typed = prompt
+            if plain and enabled:
+                prompt = WORDS.plain_english(UND.apply_words(prompt, DATA, str(data.get("workflow_id") or "builtin")))
+            slang = WORDS.changes(typed, prompt) if prompt != typed else []
             alias_info = aliases.normalize(prompt, loaded)
             aspect = data.get("aspect")
             resolution = data.get("resolution")
@@ -7675,12 +8354,34 @@ class H(BaseHTTPRequestHandler):
                 appearances = appearances_for(data.get("images") or [], wait=0.25)
             except Exception:
                 appearances = []
+            card = {}                      # each engine is told in its own way, so the preview asks for the one in use
+            if data.get("workflow_id"):
+                try:
+                    card = WF.get(str(data.get("workflow_id")))[0] or {}
+                except Exception:
+                    card = {}
+            if card.get("media") == "video":
+                said = PLAIN.video_text(alias_info["text"], n) if enabled and plain else alias_info["text"]
+                return self.j({"prompt": said, "read": slang + PLAIN.video_labels(alias_info["text"]) if enabled and plain else [], "video": True,
+                               "appended": said if said.strip() != alias_info["text"].strip() else "", "intent": "video"})
+            krea = card.get("edit_kind") == "krea_edit"
+            if card and card.get("assist", True) is False and not (krea and plain):
+                return self.j({"prompt": alias_info["text"], "read": [], "appended": "", "intent": "none"})
             info = ASSIST.build_assist_prompt(
                 alias_info["text"], image_roles=roles, n_images=n,
                 ref_mode=ref_mode, enabled=enabled, camera=camera, mode=mode,
                 aspect=aspect, width=aw, height=ah, resolution=resolution,
-                appearances=appearances,
+                appearances=appearances, style="krea_edit" if krea and n else "", plain=plain,
+                family=(PD.for_card(card).get("id") or "") if card else "minimax_h3_image",
             )
+            info["read"] = slang + (info.get("read") or [])
+            pe_on = bool(data.get("pe"))
+            if n and mode == "edit" and IDEO.smart_wanted(card, dict(data, auto_assist=enabled), IDEO.own_writer(card, data), pe_on, camera):
+                smart = smart_edit_plan(data, info.get("intent"), n, False)
+                if smart:                  # Smart Edit writes it: show its reading, not the notes that won't be sent
+                    cap = json.loads(smart["caption"])["instruction_caption"]
+                    info["read"] = slang + [re.sub(r"^(?:The same [\w ]+? from image 1|Image 1), ", "", cap["high_level_instruction"]).rstrip(".")]
+                    info["appended"] = "\n".join(c["desc"] for c in cap["content_change_instructions"] + cap["style_change_instructions"])
             info["alias_text"] = alias_info["text"]
             info["alias_warnings"] = alias_info.get("warnings") or []
             return self.j(info)
@@ -7783,7 +8484,7 @@ class H(BaseHTTPRequestHandler):
             if not full or not os.path.isfile(full) or not LIB.is_app_output(full, OUTPUT, APP_OUT):
                 return self.j({"error": "The image file is not in the app output folder."}, 404)
             try:
-                out = LIB.copy_output_to_input(full, INPUT, INPUT_SUB, save_upload)
+                out = last_frame_upload(full) if it.get("media") == "video" else LIB.copy_output_to_input(full, INPUT, INPUT_SUB, save_upload)
             except ValueError as e:
                 return self.j({"error": str(e)}, 400)
             try:
@@ -7884,6 +8585,7 @@ def _studio_answers(port):
 
 
 def serve(host):
+    told = False
     while True:
         if os.path.exists(STOP_FILE):
             log.info("stop file present, not binding %s", host)
@@ -7899,7 +8601,9 @@ def serve(host):
             if host == "127.0.0.1" and _studio_answers(PORT):
                 log.info("another Comfy Studio already serves port %d; this copy exits", PORT)
                 os._exit(0)
-            log.info("bind %s:%d failed (%s); retrying in 30 s", host, PORT, e)
+            if not told:
+                log.info("bind %s:%d failed (%s); trying again every 30 s", host, PORT, e)
+                told = True
             time.sleep(30)
 
 

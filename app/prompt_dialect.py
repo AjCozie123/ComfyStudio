@@ -24,6 +24,11 @@ DIALECTS = {
         "hint": ("Target model: FLUX.3 Klein. Natural, concrete prose with the subject first, then setting, light, "
                  "camera and style. No keyword lists."),
     },
+    "ideogram46": {      # its own Magic Prompt turns this into the structured caption it was trained on
+        "ref": "image {n}",
+        "hint": ("Target model: Ideogram 4.6. One or two plain sentences: the subject, the setting, the light and the "
+                 "style. Put any text that must appear in the picture in double quotes, exactly as written."),
+    },
     "krea2": {
         "ref": "reference picture {n}",
         "hint": ("Target model: Krea 2. Use natural photographic language in 1-3 rich sentences: subject, setting, "
@@ -45,14 +50,14 @@ DIALECTS = {
 DIALECTS["minimax_h3_video"] = {
     "ref": "<Picture {n}>",
     "hint": ("Target: MiniMax H3 VIDEO with native sound. This is a video, not a still: describe what happens over "
-             "time (actions in order), camera movement, and the sounds, music or spoken lines. Keep people's looks "
-             "consistent. Refer to input pictures as <Picture 1>, <Picture 2>. One paragraph."),
+             "time (actions in order), camera movement, and the natural sounds or spoken lines. Mention music only if the "
+             "request asks for it. Keep people's looks consistent. Refer to input pictures as <Picture 1>, <Picture 2>. One paragraph."),
 }
 DIALECTS["ltx"] = {
     "ref": "image {n}",
     "hint": ("Target: LTX-2 VIDEO with audio. Describe events and actions as they happen over time, every visual "
-             "detail that must appear, the camera movement, and the sounds or dialogue. One flowing paragraph, "
-             "present tense."),
+             "detail that must appear, the camera movement, and the natural sounds or dialogue. Mention music only if "
+             "the request asks for it. One flowing paragraph, present tense."),
 }
 GENERIC_VIDEO = {"ref": "image {n}", "hint": "Target: a VIDEO. Describe the action over time, camera movement and sound."}
 GENERIC = {"ref": "image {n}", "hint": "Write one clear, detailed English description of the finished picture."}

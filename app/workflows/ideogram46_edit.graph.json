@@ -1,0 +1,340 @@
+{
+ "unet": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "ideogram46_dev_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "clip": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+   "type": "ideogram4",
+   "device": "default"
+  }
+ },
+ "vae": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "ideogram46_vae_bf16.safetensors"
+  }
+ },
+ "magic_lora": {
+  "class_type": "LoraLoader",
+  "inputs": {
+   "model": [
+    "unet",
+    0
+   ],
+   "clip": [
+    "clip",
+    0
+   ],
+   "lora_name": "ideogram46_magic_prompt_bf16.safetensors",
+   "strength_model": 0.0,
+   "strength_clip": 1.0
+  }
+ },
+ "prompt": {
+  "class_type": "PrimitiveStringMultiline",
+  "inputs": {
+   "value": ""
+  }
+ },
+ "magic": {
+  "class_type": "Ideogram46MagicPrompt",
+  "inputs": {
+   "clip": [
+    "magic_lora",
+    1
+   ],
+   "prompt": [
+    "prompt",
+    0
+   ],
+   "seed": 0,
+   "max_length": 1024,
+   "temperature": 0.7,
+   "top_k": 20,
+   "top_p": 0.8,
+   "width": 1024,
+   "height": 1024,
+   "images.image1": [
+    "fit1",
+    0
+   ],
+   "images.image2": [
+    "fit2",
+    0
+   ],
+   "images.image3": [
+    "fit3",
+    0
+   ],
+   "images.image4": [
+    "fit4",
+    0
+   ]
+  }
+ },
+ "use_magic": {
+  "class_type": "ComfySwitchNode",
+  "_meta": {
+   "title": "Magic Prompt"
+  },
+  "inputs": {
+   "switch": true,
+   "on_false": [
+    "prompt",
+    0
+   ],
+   "on_true": [
+    "magic",
+    0
+   ]
+  }
+ },
+ "pos": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "clip",
+    0
+   ],
+   "text": [
+    "use_magic",
+    0
+   ]
+  }
+ },
+ "lat": {
+  "class_type": "EmptyFlux2LatentImage",
+  "inputs": {
+   "width": 1024,
+   "height": 1024,
+   "batch_size": 1
+  }
+ },
+ "sampler": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  }
+ },
+ "noise": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 0
+  }
+ },
+ "sigmas": {
+  "class_type": "Ideogram4Scheduler",
+  "inputs": {
+   "steps": 12,
+   "width": 1024,
+   "height": 1024,
+   "mu": 1.25,
+   "std": 2.25,
+   "alpha": 0.25
+  }
+ },
+ "guider": {
+  "class_type": "BasicGuider",
+  "inputs": {
+   "model": [
+    "unet",
+    0
+   ],
+   "conditioning": [
+    "ref",
+    0
+   ]
+  }
+ },
+ "ks": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "noise",
+    0
+   ],
+   "guider": [
+    "guider",
+    0
+   ],
+   "sampler": [
+    "sampler",
+    0
+   ],
+   "sigmas": [
+    "sigmas",
+    0
+   ],
+   "latent_image": [
+    "lat",
+    0
+   ]
+  }
+ },
+ "dec": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "ks",
+    0
+   ],
+   "vae": [
+    "vae",
+    0
+   ]
+  }
+ },
+ "save": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "use_snap",
+    0
+   ],
+   "filename_prefix": "ComfyStudio/ideogram46_edit"
+  }
+ },
+ "img1": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "_cs_placeholder.png"
+  }
+ },
+ "fit1": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "image": [
+    "img1",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "width": 1024,
+   "height": 1024,
+   "crop": "disabled"
+  }
+ },
+ "img2": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "_cs_placeholder.png"
+  }
+ },
+ "fit2": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": [
+    "img2",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "megapixels": 1.0,
+   "resolution_steps": 32
+  }
+ },
+ "img3": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "_cs_placeholder.png"
+  }
+ },
+ "fit3": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": [
+    "img3",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "megapixels": 1.0,
+   "resolution_steps": 32
+  }
+ },
+ "img4": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "_cs_placeholder.png"
+  }
+ },
+ "fit4": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": [
+    "img4",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "megapixels": 1.0,
+   "resolution_steps": 32
+  }
+ },
+ "ref": {
+  "class_type": "ReferenceMultiLatent",
+  "inputs": {
+   "positive": [
+    "pos",
+    0
+   ],
+   "vae": [
+    "vae",
+    0
+   ],
+   "resolution": "keep resolution",
+   "images.image0": [
+    "fit1",
+    0
+   ],
+   "images.image1": [
+    "fit2",
+    0
+   ],
+   "images.image2": [
+    "fit3",
+    0
+   ],
+   "images.image3": [
+    "fit4",
+    0
+   ]
+  }
+ },
+ "snap": {
+  "class_type": "Ideogram46Snapback",
+  "inputs": {
+   "image": [
+    "dec",
+    0
+   ],
+   "reference": [
+    "fit1",
+    0
+   ],
+   "change_threshold": 15.0,
+   "blur": 8.0,
+   "feather": 60.0,
+   "shade_match": true
+  }
+ },
+ "use_snap": {
+  "class_type": "ComfySwitchNode",
+  "_meta": {
+   "title": "Snapback"
+  },
+  "inputs": {
+   "switch": true,
+   "on_false": [
+    "dec",
+    0
+   ],
+   "on_true": [
+    "snap",
+    0
+   ]
+  }
+ }
+}

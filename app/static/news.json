@@ -25,6 +25,25 @@
   ],
   "items": [
     {
+      "id": "smart-edit-v1",
+      "version": "0.2.70",
+      "date": "2026-12-17",
+      "kind": "feature",
+      "title": "Smart Edit for Ideogram now comes with the app",
+      "workflow": "ideogram46_edit",
+      "summary": "It turns a short request into the detailed instruction Ideogram works best with, at once and with nothing to download. Until it's installed, your words go out as you typed them.",
+      "where": "Workflows page → the add-ons banner → Install.",
+      "how": [
+        "Open Workflows and press Install on the add-ons banner.",
+        "Let Comfy Studio restart ComfyUI.",
+        "Pick Ideogram, add a photo and say one change."
+      ],
+      "auto": "Used by itself for Ideogram edits. Enhance can stay off.",
+      "manual": "Manual sends exactly what you type.",
+      "try": "engine:ideogram46_edit",
+      "try_label": "Try it"
+    },
+    {
       "id": "ideogram46-v1",
       "version": "0.2.69",
       "date": "2026-12-17",

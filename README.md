@@ -93,6 +93,7 @@ Open **Workflows**.
 | Krea 2 Paint | krea2-anypaint | yijunwang2 |
 | FLUX.2 Klein 9B | built into ComfyUI | Comfy-Org, black-forest-labs |
 | MOSS, Qwen Image 2.1 | built into ComfyUI | Comfy-Org |
+| Ideogram 4.6 | Smart Edit (included) | ideogram-ai (sign in on Hugging Face and accept its licence first) |
 | Qwen Image Edit 2509 | ComfyUI-GGUF | QuantStack |
 | LTX 2.3 video | ComfyUI-KJNodes | Lightricks, Comfy-Org, Kijai, valiantcat |
 

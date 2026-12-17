@@ -92,6 +92,12 @@
    "commit": "83199758b1027f70951820ce24265e9d23ef9aab",
    "probe": "BFSVideoSegmentPicker",
    "for": "MiniMax H3 Character swap (finds and marks the people)"
+  },
+  {
+   "folder": "ComfyUI-IdeogramEditBuilder",
+   "bundled": "nodes/ComfyUI-IdeogramEditBuilder",
+   "probe": "IdeogramSmartEditPrecise",
+   "for": "Ideogram 4.6 (Smart Edit: understands short edit requests)"
   }
  ]
 }

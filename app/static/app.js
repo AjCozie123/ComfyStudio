@@ -3545,6 +3545,7 @@ refreshAssistPreview = async function () {
         workflow_id: card ? card.id : "",
         tune_mode: tuneMode(),
         pe: !!($("pe") && $("pe").checked), pe_mode: state.peMode || "fast",
+        inpaint_mask: !!(state.inpaint && state.images[0] && state.inpaint.forName === state.images[0].name),
         images: (state.images || []).map((r) => r && r.name).filter(Boolean),
         image_roles: state.roles || [],
         ref_mode: !!state.refMode,
@@ -3570,11 +3571,12 @@ refreshAssistPreview = async function () {
     const layout = res.layout_hint || (res.layout && res.layout.hint) || "";
     const text = appended + (layout ? ((appended ? "\n\n" : "") + "Layout: " + layout) : "");
     if (ask !== _assistAsk) return;               // you typed on, or the engine changed: the next answer is on its way
-    const read = (res.read || []).join(" · ");
+    const read = res.enhance ? "Enhance writes this one. Prompt Enricher is off." : (res.read || []).join(" · ");
     if (!text && !read) { box.classList.add("hidden"); syncDockHeight(); return; }
     box.classList.toggle("has-read", !!read);
-    box.querySelector(".fold-label").textContent = read ? "Understood" : "Will also send";
-    $("assist-preview-text").textContent = text ? (read ? (res.video ? "Sent as: " : "Also sent: ") : "") + text
+    box.querySelector(".fold-label").textContent = res.enhance ? "Enhance" : read ? "Understood" : "Will also send";
+    $("assist-preview-text").textContent = res.enhance ? "The two would clash, so only one works at a time. Set Enhance to Off to use the Prompt Enricher again." + (text ? "\n\nAlso sent: " + text : "")
+      : text ? (read ? (res.video ? "Sent as: " : "Also sent: ") : "") + text
       : "Your words already say it all, so they're sent as they are.";
     setFoldPreview("assist-preview", read || text);
     box.classList.remove("hidden");
@@ -3771,6 +3773,7 @@ function bindShell() {
     $("pe").checked = m !== "off";
     state.peMode = m === "quality" ? "quality" : "fast";
     syncPills();
+    refreshAssistPreview();
   }));
   on("pe", "change", syncPills);
   on("random-seed", "change", syncPills);
@@ -5053,6 +5056,7 @@ function bindShell() {
       size_auto: state.quality === "picture1" || state.quality === "keep" || state.quality === "match",
       seconds: card.media === "video" ? state.video.len : null,
       clip_seconds: card.media === "video" && window.__userClip ? (window.__userClip() || null) : null,
+      video_speed: card.media === "video" && window.__videoSpeed ? window.__videoSpeed() : "normal",
       fps: (card.defaults || {}).fps || null,
       models,
       camera: Object.assign({}, state.camera || {}),
@@ -10662,5 +10666,57 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
   }
   rows.forEach((row) => row.querySelector("input").addEventListener("change", (e) => { state.consistency = e.target.checked; sync(); }));
   setInterval(sync, 700);      // engine, mode and Auto/Manual change in many places
+  sync();
+})();
+
+/* ===== Video Speed: Normal / Quick / Safe v20261218a =====
+   MiniMax H3 video in Automatic. Normal sends the workflow as it is. What Quick and Safe change is done by the server
+   (route_quick / apply_safe in server.py, VIDEO_SPEEDS there); keep these words in step with it. Remembered per PC. */
+(function () {
+  const block = $("vspeed-block"), note = $("vspeed-note");
+  if (!block) return;
+  const NOTE = {
+    normal: "Made exactly as the workflow is set up. Best quality.",
+    quick: "720p and up: drawn at half size, then H3 redraws it at full size. Faster; fine texture can be a little softer. 480p is already quick.",
+    safe: "For smaller graphics cards or runs that freeze or run out of memory: drawn at 576p at most with less memory, then sharpened up to your size by the RTX upscaler. Softest, but most likely to finish.",
+  };
+  const pick = () => { const v = LS.get("cs.v.speed", "normal"); return NOTE[v] ? v : "normal"; };
+  function shown() {
+    const c = (window.__engineCard && window.__engineCard()) || null;
+    return !!(c && state.media === "video" && c.family === "MiniMax H3" && c.media === "video" && tuneMode() === "auto");
+  }
+  window.__videoSpeed = () => (shown() ? pick() : "normal");
+  function sync() {
+    const on = shown(), v = pick();
+    block.classList.toggle("hidden", !on);
+    document.querySelectorAll("#vspeed-seg > button").forEach((b) => b.classList.toggle("is-on", b.dataset.vspeed === v));
+    note.textContent = NOTE[v];
+  }
+  document.querySelectorAll("#vspeed-seg > button").forEach((b) => b.addEventListener("click", () => { LS.set("cs.v.speed", b.dataset.vspeed); sync(); }));
+  setInterval(sync, 700);      // engine, mode and Auto/Manual change in many places
+  sync();
+})();
+
+/* ===== Enhance and the Prompt Enricher: one at a time v20261218c =====
+   Automatic only (Manual has no enricher). The rule itself is enhance_writes in server.py; this only says it. */
+(function () {
+  const box = $("pe-enricher");
+  if (!box) return;
+  const set = $("enricher-state");
+  let last = "";
+  function sync() {
+    const auto = tuneMode() === "auto", on = !($("auto-assist") && !$("auto-assist").checked), pe = !!($("pe") && $("pe").checked);
+    const now = [auto, on, pe].join();
+    if (now === last) return;
+    last = now;
+    box.classList.toggle("hidden", !auto || !on);
+    box.classList.toggle("is-off", pe);
+    box.querySelector("strong").textContent = pe ? "Prompt Enricher: off while Enhance is on" : "Prompt Enricher: on";
+    box.querySelector("span").textContent = pe
+      ? "Enhance rewrites your whole prompt with a language model. The Prompt Enricher would clash with it, so it's switched off. Choose Off above to get it back. It's your choice: some people prefer one, some the other."
+      : "Automatic already fills in what a short prompt leaves out, instantly and without a language model. Enhance is completely optional: use it if you like its results and your PC can spare the extra memory and time. Turning it on switches the Prompt Enricher off, because the two would clash.";
+    if (set) set.classList.toggle("hidden", !(auto && on && pe));
+  }
+  setInterval(sync, 400);      // Auto/Manual, Enhance and the setting change in many places
   sync();
 })();

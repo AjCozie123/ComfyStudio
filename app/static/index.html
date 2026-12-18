@@ -34,7 +34,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/app.css?v=20261217c">
+  <link rel="stylesheet" href="/static/app.css?v=20261218b">
   <!-- the 0.2.63 look: colours, spacing, picture rows. Remove this one line to get the older look back -->
   <link rel="stylesheet" href="/static/look.css?v=20261217j">
 </head>
@@ -372,7 +372,7 @@
           <p class="gd-use">You can also just say it: "she is sitting in a cafe" gives her a new place on any edit engine. Ideogram has its own <b>Edit type</b> here: Auto, Precise or Multi-reference.</p></article>
         <article class="gd-card"><span class="gd-pill"><small>Enhance</small> Off</span>
           <p><b>Enhance.</b> Rewrites your words into a fuller description first. <b>Fast</b> is quick, <b>Quality</b> is richer but slower.</p>
-          <p class="gd-use">Good for short ideas. Keep <b>Off</b> when your exact words matter.</p></article>
+          <p class="gd-use">Good for short ideas. Keep <b>Off</b> when your exact words matter. It's completely optional. In Automatic, turning it on switches the Prompt Enricher (Auto understanding) off, because the two would clash.</p></article>
         <article class="gd-card"><span class="gd-pill"><small>Camera</small> Any</span>
           <p><b>Camera.</b> Tap tiles for angle (from above, from below), how close, lens and focus. In Video it also has movement: pan, zoom, push-in, handheld.</p>
           <p class="gd-use">One choice per group. <b>Clear</b> removes them.</p></article>
@@ -808,12 +808,13 @@
   </div>
 
   <div id="quality-pop" class="pop hidden" role="dialog" aria-label="Prompt Enhancer" hidden>
-    <div class="pop-head"><h3>Prompt Enhancer</h3><p class="pop-sub">Rewrites your prompt with more detail before sending</p></div>
+    <div class="pop-head"><h3>Prompt Enhancer</h3><p class="pop-sub">Optional. Rewrites your prompt with more detail before sending</p></div>
     <div class="seg seg-wide pe-modes" id="pe-modes" role="radiogroup" aria-label="Prompt Enhancer">
       <button type="button" class="is-on" data-pe-mode="off">Off</button>
       <button type="button" data-pe-mode="fast">Fast</button>
       <button type="button" data-pe-mode="quality">Quality</button>
     </div>
+    <p class="pe-enricher hidden" id="pe-enricher" role="status"><strong></strong><span></span></p>
     <input type="checkbox" id="pe" hidden>
     <div class="pe-tok" id="pe-tok">
       <div class="row-between"><span class="pop-label">Tokens</span><span class="pe-tok-val" id="pe-tok-val">Auto</span></div>
@@ -881,6 +882,15 @@
     </div>
     <p class="mp-size" id="vsize-out"></p>
     <p class="pop-note" id="vres-note">720p is the sweet spot on an 8 GB card. 480p is much faster for quick tests.</p>
+    <div id="vspeed-block" class="hidden">
+      <p class="pop-label">Speed</p>
+      <div class="seg seg-wide" id="vspeed-seg">
+        <button type="button" class="is-on" data-vspeed="normal">Normal</button>
+        <button type="button" data-vspeed="quick">Quick</button>
+        <button type="button" data-vspeed="safe">Safe</button>
+      </div>
+      <p class="pop-note" id="vspeed-note"></p>
+    </div>
     <label class="switch-row md-row cb-row hidden">
       <span><strong>Consistency boost</strong><small></small></span>
       <input type="checkbox"><i class="switch" aria-hidden="true"></i>
@@ -1027,9 +1037,10 @@
     <details class="set-fold fold-block" id="und-group" data-fold="set-words">
       <summary><span class="fold-label">Auto understanding</span><span class="knobs-count" id="und-badge"></span></summary>
       <label class="switch-row" id="assist-toggle-wrap" title="For pictures, edits and videos, with every engine">
-        <span><strong>Auto understanding</strong><small id="assist-hint">Works out what your words mean (pose, hands, framing, clothes, place) and tells the model in its own style. Instant, no extra VRAM.</small></span>
+        <span><strong>Auto understanding (Prompt Enricher)</strong><small id="assist-hint">Works out what your words mean (pose, hands, framing, clothes, place) and tells the model in its own style. Instant, no extra VRAM.</small></span>
         <input type="checkbox" id="auto-assist" checked><i class="switch" aria-hidden="true"></i>
       </label>
+      <p class="pe-enricher is-off hidden" id="enricher-state"><strong>Off for now: Enhance is on</strong><span>The two would clash. Set Enhance to Off and this works again.</span></p>
       <div class="knobs-head">
         <p class="pop-label">Your additions</p>
         <div class="seg" id="und-scope" role="tablist" aria-label="Which engines">
@@ -1522,7 +1533,7 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/lora_match.js?v=20261122w"></script>
-  <script src="/static/app.js?v=20261217m"></script>
+  <script src="/static/app.js?v=20261218c"></script>
   <script src="/static/scenes.js?v=20261216n"></script>
   <script src="/static/redo.js?v=20261217c"></script>
   <script src="/static/board.js?v=20261216zz"></script>

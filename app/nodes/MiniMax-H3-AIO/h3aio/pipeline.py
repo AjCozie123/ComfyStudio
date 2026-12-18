@@ -504,7 +504,7 @@ class Run:
 
     def assemble(self, finals, vae, avae):
         if len(finals) == 1 and self.kind != "extend":
-            if self._opts().get("tiled_vae"):
+            if self.s.get("tiled_decode") or self._opts().get("tiled_vae"):
                 images = engine.call1("VAEDecodeTiled", samples=finals[0], vae=vae, tile_size=512, overlap=64,
                                       temporal_size=64, temporal_overlap=8)
             else:

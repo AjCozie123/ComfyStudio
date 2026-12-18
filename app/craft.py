@@ -236,6 +236,9 @@ def finish(text, family="generic", camera=False, looks=False):
 
 # ------------------------------------------------------------------ everyday wishes
 _MAKE = r"(?:make|give|have|get|want|turn|needs?|looks?|look|feel|more|bit|very|really|super|all|nice and|with|so|be|is|:|,)\s+(?:\w+\s+){0,4}?"
+_LOOK_OF = r"(?: \w+)?[- ](?:photos?|photography|pictures?|pics?|images?|shots?|snaps?|snapshots?|selfies?|videos?|footage|clips?|recordings?|style|look|effect|aesthetic|filter|quality|vibe|portrait|drawing|scene)\b"
+_SHOT_ON = r"\b(?:shot|taken|filmed|recorded|captured) (?:on|with|by) (?:an? |my |her |his |the )?(?:old )?"
+_INTO = r"\b(?:like|into|as) (?:an? )?"
 WISHES = [(_rx(a), b, lab) for a, b, lab in (
     (r"\b(?:make|let|have|help)\s+(?:\w+\s+){1,4}?(?:pop|stand out|stand ?out more)\b|\bmore (?:pop|punch|punchy)\b|\bpunchier\b|\bspice (?:it|this) up\b|\bjazz (?:it|this) up\b|\b(?:more|really) eye[- ]?catching\b",
      "Richer colours and stronger contrast, with brighter light on the main subject so it stands out clearly from a calmer background.", "richer colour and contrast"),
@@ -260,6 +263,19 @@ WISHES = [(_rx(a), b, lab) for a, b, lab in (
     (_MAKE + r"(?:romantic)\b", "Warm, soft, low light with a gentle glow and a softly blurred background.", "warm, romantic light"),
     (_MAKE + r"(?:futuristic|sci-?fi|cyberpunk)\b", "Cool blue and magenta light, sleek reflective surfaces and crisp, high-tech detail.", "futuristic light"),
     (_MAKE + r"(?:minimal\w*|simple|clean|plain)\b(?! (?:white|black|blue|red|green|grey|dress|shirt|background|wall|shave))|\bminimalist\b", "Uncluttered composition with plenty of empty space and a few calm colours.", "clean and simple"),
+    # looks: only when the words ask for the look itself ("iphone photo", "like claymation"), never for the thing
+    # ("remove the iphone", "a clay court", "a comic book")
+    (r"\b(?:amateur|homemade|candid|snapchat|unposed)\b" + _LOOK_OF, "Real amateur snap: slightly crooked framing, uneven handheld light, soft everyday focus and honest unstaged detail.", "amateur snap"),
+    (r"\b(?:iphone|cell ?phone|smartphone|phone|phone camera)\b" + _LOOK_OF + r"|" + _SHOT_ON + r"(?:iphone|cell ?phone|smartphone|phone)\b", "Shot on a phone: mild wide-angle stretch, everything near the lens crisp, deeper parts softening, and a slightly raw, honest colour balance.", "phone-camera look"),
+    (r"\bvhs\b(?! (?:tapes?|player|recorder|box|cassette))|\bhome video\b|\bsuper 8\b" + _LOOK_OF + r"|\bcamcorder\b" + _LOOK_OF + r"|" + _SHOT_ON + r"camcorder\b", "VHS home-video look: soft analogue resolution, slight colour bleed, tracking lines, visible tape grain and a low-fidelity finish.", "vhs look"),
+    (r"\b(?:polaroid|instant film|instax)\b" + _LOOK_OF + r"|" + _SHOT_ON + r"(?:polaroid|instant film|instax)\b", "Instant-film look: milky low contrast, soft focus, a gentle colour shift and the white instant-photo border.", "instant-photo look"),
+    (r"\b(?:webcam|cctv|security cam(?:era)?|traffic cam(?:era)?|night vision)\b" + _LOOK_OF, "Webcam/CCTV look: fixed wide angle, flat sensor light, visible noise and slightly crushed blacks.", "webcam look"),
+    (r"\b(?:anime|manga|cel shaded|ghibli)\b" + _LOOK_OF + r"|" + _INTO + r"(?:anime|manga|ghibli)\b(?! \w)", "Anime look: clean cel-shaded colour, crisp linework, simplified shapes and styled hair, keeping the pose and framing.", "anime look"),
+    (r"\b(?:cartoon|comic(?: book)?)\b" + _LOOK_OF + r"|" + _INTO + r"(?:cartoon|comic)\b(?! \w)", "Cartoon look: bold simplified shapes, flat vivid colour and clean ink outlines.", "cartoon look"),
+    (r"\bclaymation\b|\b(?:plasticine|stop[- ]motion|aardman)\b" + _LOOK_OF + r"|" + _INTO + r"(?:clay|plasticine)\b(?! \w)", "Claymation look: soft plasticine surfaces, tiny thumb marks, gentle stop-motion softness and small set imperfections.", "claymation look"),
+    (r"\blego\b" + _LOOK_OF + r"|\bbrick[- ]?built\b|" + _INTO + r"lego\b(?! \w)", "Lego-built look: everything made of brick pieces with studs, crisp plastic edges and toy-scale lighting.", "lego look"),
+    (r"\b3d render(?:ed|ing)?\b|\b3d animated\b|\bcgi\b|\brendered in 3d\b", "3D-render look: smooth modelled surfaces, clean global illumination and softly bevelled edges.", "3d render look"),
+    (r"\bpixel art\b|\b(?:8|16)[- ]?bit\b" + _LOOK_OF, "Pixel-art look: visible square pixels, a limited palette, hard edges and dithering.", "pixel look"),
 )]
 
 

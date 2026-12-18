@@ -151,6 +151,9 @@ class MiniMaxH3AIOSpeed(io.ComfyNode):
                                        "(H3 Anti-Burn keeps faces from getting harsher clip by clip). Never on clip 1."),
                 io.Float.Input("later_clips_lora_strength", default=0.5, min=0.0, max=2.0, step=0.05, optional=True,
                                tooltip="0.5 is the Anti-Burn maker's start with the lightx2v 8-step turbo."),
+                io.Boolean.Input("tiled_decode", default=False, optional=True,
+                                 tooltip="Decode the finished clip in tiles: less graphics memory at the very end, a little slower. "
+                                         "For cards under 8 GB or runs that run out of memory while saving."),
             ],
             outputs=[SPEED_T.Output(display_name="settings")])
 

@@ -2599,7 +2599,7 @@ def _stalled(job, st):
     return quiet if quiet > max(STALL_MIN, STALL_STEPS * steps[len(steps) // 2]) else None
 
 
-def _hard_restart_comfy():
+def _hard_restart_comfy(wait=360):
     """Close a frozen ComfyUI, wait until it has really gone, start it again. -> '' when it answers again, or why not.
     Caller sets _STALL['restarting'] and COMFY_STYLE['busy'] (so a waiting job doesn't start a second copy)."""
     try:
@@ -2607,7 +2607,7 @@ def _hard_restart_comfy():
     except ValueError as e:              # a frozen process that is already closing says "access denied": keep waiting
         log.info("stuck run: stop ComfyUI: %s", e)
     t0 = time.time()
-    while _comfy_port_open(timeout=1) and time.time() - t0 < 360:
+    while _comfy_port_open(timeout=1) and time.time() - t0 < wait:
         time.sleep(3)
     if _comfy_port_open(timeout=1):
         return ("ComfyUI froze and didn't close. Close the ComfyUI window yourself (or restart the PC), then "
@@ -2693,6 +2693,87 @@ def _watch_cancel(job, pid):
             job["message"] = "Cancelled. ComfyUI is frozen, so it's being restarted (a few minutes)…"
             _recover_stalled(job, 45, again=False)
     threading.Thread(target=run, daemon=True).start()
+
+
+# A frozen run no job here is following any more: cancelled and ComfyUI wouldn't close in time, or this app was restarted
+# while it ran. Its steps are only reported to the app that sent it, so the graphics card itself is read instead.
+# 2026-12-18: such a run held the card for 25 minutes; ComfyUI could only close when the NVIDIA driver reset the card.
+LOST_EVERY = 15          # seconds between looks
+LOST_CLOSE = 1800        # how long a frozen ComfyUI may take to close (seen: 3 and 25 minutes)
+
+
+def _gpu_frozen():
+    """True when the graphics card says "100% busy" but does nothing: hardly any power, no memory work, nothing moving
+    over PCIe. (Model weights being swapped look the same except for PCIe: ~10000 MB/s.) None = can't tell."""
+    import subprocess
+
+    def ask(*args):
+        return subprocess.run(["nvidia-smi"] + list(args), capture_output=True, text=True, timeout=15,
+                              creationflags=0x08000000 if os.name == "nt" else 0).stdout
+    try:
+        rows = [r for r in ask("--query-gpu=utilization.gpu,utilization.memory,power.draw,power.limit",
+                               "--format=csv,noheader,nounits").splitlines() if r.strip()]
+        if len(rows) != 1:               # two cards: no telling which one ComfyUI uses
+            return None
+        busy, mem, watts, limit = (float(x) for x in rows[0].split(","))
+        if busy < 95 or mem > 5 or watts > 0.4 * limit:
+            return False
+        pcie = [r.split() for r in ask("dmon", "-c", "1", "-s", "t").splitlines() if r.strip() and not r.startswith("#")]
+        return float(pcie[0][1]) + float(pcie[0][2]) < 500
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None                      # no nvidia-smi, or a card that doesn't report one of these
+
+
+def _lost_prompt(q):
+    """The prompt ComfyUI is running that a Comfy Studio sent but no job here is following, else ''."""
+    for it in (q or {}).get("queue_running") or []:
+        extra = it[3] if isinstance(it, (list, tuple)) and len(it) > 3 and isinstance(it[3], dict) else {}
+        if not str(extra.get("client_id") or "").startswith("h3studio-"):
+            continue                     # someone else's run (a ComfyUI tab, the phone page): never touched
+        pid = str(it[1])
+        if not any(pid in (j.get("prompt_id"), j.get("_ext_pid")) and j.get("status") not in ("success", "error", "cancelled")
+                   for j in list(jobs.values())):
+            return pid
+    return ""
+
+
+def _lost_look(st):
+    """One look. st: {"pid", "t"} = the lost run and since when the card has been frozen. -> True if it restarted ComfyUI."""
+    if _STALL["restarting"] or COMFY_STYLE.get("busy") or not _comfy_local():
+        st.clear()
+        return False
+    pid = _lost_prompt(comfy_queue())
+    if not pid or not _gpu_frozen():
+        st.clear()
+        return False
+    if st.get("pid") != pid:
+        st.clear()
+        st.update(pid=pid, t=time.time())
+    quiet = time.time() - st["t"]
+    if quiet < STALL_MIN:
+        return False
+    st.clear()
+    if _STALL["restarting"] or COMFY_STYLE.get("busy"):
+        return False
+    _STALL["restarting"] = COMFY_STYLE["busy"] = True
+    try:
+        log.info("lost run %s: the graphics card has been frozen for %.0f s, restarting ComfyUI", pid, quiet)
+        err = _hard_restart_comfy(wait=LOST_CLOSE)
+        log.info("lost run %s: %s", pid, err or "ComfyUI restarted")
+    finally:
+        _STALL["restarting"] = COMFY_STYLE["busy"] = False
+    return True
+
+
+def _lost_watch():
+    st = {}
+    while True:
+        time.sleep(LOST_EVERY)
+        try:
+            _lost_look(st)
+        except Exception:
+            log.exception("lost run check")
+            st.clear()
 
 
 def _clear_crash_flag():
@@ -3342,6 +3423,99 @@ def route_extended(wid, card, graph, data):
     return long_id, lcard, lgraph, data, note
 
 
+# MiniMax H3 video, Automatic only: Speed = normal (the workflow as it is) / quick / safe. The screen's copy of these
+# words is in static/app.js (VIDEO_SPEED); keep both in step.
+VIDEO_SPEEDS = ("normal", "quick", "safe")
+SAFE_DRAW = "576p"                 # Safe never draws above this; bigger sizes are reached with the RTX upscaler
+_SAFE_MP = {"720p": 0.9, "768p": 1.0, "832p": 1.2, "1080p": 2.0}
+
+
+def video_speed(card, data):
+    """The Speed asked for, or "normal": only for MiniMax H3 video in Automatic."""
+    sp = str(data.get("video_speed") or "normal").lower()
+    if sp not in VIDEO_SPEEDS or card.get("family") != "MiniMax H3" or card.get("media") != "video" \
+            or (data.get("tune_mode") or "") == "manual":
+        return "normal"
+    return sp
+
+
+def route_quick(wid, card, graph, data):
+    """Speed Quick: Text / Image / References to video run as the matching H3 Fast workflow (drawn at half size,
+    then H3's latent upscaler redraws it at full size). Model picks carry over by slot name."""
+    if video_speed(card, data) != "quick":
+        return wid, card, graph, data, ""
+    cid = str(card.get("id") or "")
+    if cid.startswith("h3_fast_"):
+        return wid, card, graph, data, ""
+    if cid not in ("h3_t2v", "h3_i2v", "h3_r2v"):
+        return wid, card, graph, data, "Quick only changes single clips, so this was made as Normal."
+    res = data.get("res") or card.get("default_resolution")
+    try:
+        qcard, qgraph = WF.get(cid.replace("h3_", "h3_fast_", 1))
+    except Exception:
+        return wid, card, graph, data, "Quick isn't installed here, so this was made as Normal."
+    if res not in (qcard.get("resolutions") or []):
+        return wid, card, graph, data, "Quick works from %s up; %s is already quick, so this was made as Normal." % (
+            (qcard.get("resolutions") or ["720p"])[0], res)
+    src = {str(i): (m.get("label") or "") for i, m in enumerate((card.get("slots") or {}).get("models") or [])}
+    dst = {(m.get("label") or ""): str(i) for i, m in enumerate((qcard.get("slots") or {}).get("models") or [])}
+    models = {dst[src[str(k)]]: v for k, v in (data.get("models") or {}).items() if src.get(str(k)) in dst}
+    data = dict(data, workflow_id=qcard["id"], models=models, overrides=None)
+    return qcard["id"], qcard, qgraph, data, "Quick: drawn at half size, then redrawn at %s by H3's upscaler." % res
+
+
+def apply_safe(card, g, data, res, aspect, images, notes):
+    """Speed Safe on a filled MiniMax H3 video graph: drawn at most at 576p, no Spectrum (it keeps every step in RAM),
+    the finished clip decoded in tiles, and a single clip upscaled back to the asked size with RTX Video Super
+    Resolution. Returns the size actually drawn."""
+    if video_speed(card, data) != "safe":
+        return res
+    aio = next((k for k, v in g.items() if v.get("class_type") == "MiniMaxH3AIO"), None)
+    speed = next((k for k, v in g.items() if v.get("class_type") == "MiniMaxH3AIOSpeed"), None)
+    if not aio:
+        return res
+    ins = g[aio]["inputs"]
+    if str(ins.get("mode") or "").startswith("Fast "):        # Safe draws once, at its own size
+        ins["mode"] = {"Fast Image to Video": "Image to Video / First-Last Frame"}.get(ins["mode"], ins["mode"][5:])
+    drawn = res
+    if res in _SAFE_MP:
+        drawn = SAFE_DRAW
+        ins["resolution"] = WF.AIO_RES[SAFE_DRAW]
+    if speed:
+        g[speed]["inputs"]["spectrum"] = False
+        oi = object_info()
+        accepts = {k for part in ((oi.get("MiniMaxH3AIOSpeed") or {}).get("input") or {}).values() for k in part}
+        if "tiled_decode" in accepts:
+            g[speed]["inputs"]["tiled_decode"] = True
+    said = "Safe: drawn at %s with Spectrum off" % drawn
+    save = next((k for k, v in g.items() if v.get("class_type") == "SaveVideo"
+                 and (v.get("inputs") or {}).get("video") == [aio, 0]), None)
+    if drawn != res and save and card.get("task") != "long":
+        if "RTXVideoSuperResolution" in object_info():
+            if aspect == "match" and images and picture_size(images[0]):
+                pw, ph = picture_size(images[0])
+                ratio = pw / float(ph)
+            else:
+                ratio = {"16:9": 16 / 9.0, "9:16": 9 / 16.0, "1:1": 1.0, "4:3": 4 / 3.0, "3:4": 3 / 4.0}.get(aspect, 16 / 9.0)
+            px = _SAFE_MP[res] * 1024 * 1024
+            tw = max(64, int(round(math.sqrt(px * ratio) / 32)) * 32)
+            th = max(64, int(round(math.sqrt(px / ratio) / 32)) * 32)
+            g["safe_parts"] = {"class_type": "GetVideoComponents", "inputs": {"video": [aio, 0]}}
+            g["safe_up"] = {"class_type": "RTXVideoSuperResolution", "inputs": {
+                "images": ["safe_parts", 0], "resize_type": "target dimensions",
+                "resize_type.width": tw, "resize_type.height": th, "quality": "ULTRA"}}
+            g["safe_video"] = {"class_type": "CreateVideo", "inputs": {
+                "images": ["safe_up", 0], "audio": ["safe_parts", 1], "fps": ["safe_parts", 2]}}
+            g[save]["inputs"]["video"] = ["safe_video", 0]
+            said += ", then upscaled to %s with RTX Video Super Resolution" % res
+        else:
+            said += " (RTX Video Super Resolution isn't installed, so it stays %s)" % drawn
+    elif drawn != res:
+        said += " (long videos aren't upscaled)"
+    notes.append(said + ".")
+    return drawn
+
+
 def family_sampler_hints(card):
     """steps / cfg / sampler / scheduler / denoise of the built-in engine of the same model family (used when an
     uploaded workflow lost the connection to its own settings)."""
@@ -3367,6 +3541,21 @@ def family_sampler_hints(card):
 def auto_words(data):
     """Automatic reads everyday words, slang and typos and fills in what a basic prompt leaves out. Manual never does."""
     return str(data.get("tune_mode") or "auto") != "manual" and not CRAFT.hands_off(data.get("prompt") or "")
+
+
+def enhance_writes(data, card=None):
+    """Automatic with Enhance on: the Prompt Enhancer (a language model) writes the prompt, so the Prompt Enricher (words.py,
+    plain.py, craft.py, assist.py) keeps out of what it reads and of what it wrote: the two would clash. The enriched prompt
+    is still built, for when the enhancer can't run. Manual has no enricher. __enhanceWrites in app.js says the same."""
+    return bool(data.get("pe") and data.get("auto_assist") is not False and data.get("tune_mode") != "manual"
+                and not data.get("inpaint_mask") and (card or {}).get("enhance", True) is not False)
+
+
+def enricher_took_over(job):
+    """The enhancer couldn't write it: the notes say whose prompt was used instead."""
+    for k in ("message", "note"):
+        job[k] = re.sub(r"your (?:own|original) prompt was used|using your original prompt",
+                        lambda m: "the Prompt Enricher was used" if "was" in m.group(0) else "using the Prompt Enricher", str(job.get(k) or ""))
 
 
 def ref_mode_matters(card):
@@ -3430,14 +3619,23 @@ def submit_workflow_job(data):
         wid, card, graph, data, ext_note = route_extended(wid, card, graph, data)
     except Exception as e:
         log.info("extended-video routing skipped: %s", e)
+    quick_note = ""
+    try:
+        wid, card, graph, data, quick_note = route_quick(wid, card, graph, data)
+    except Exception as e:
+        log.info("quick video routing skipped: %s", e)
     if shot_note:
         ext_note = shot_note
     if fam_note:
         ext_note = (fam_note + " " + ext_note).strip()
+    if quick_note:
+        ext_note = (ext_note + " " + quick_note).strip()
     slots = card.get("slots") or {}
     prompt = (data.get("prompt") or "").strip()
     if prompt and data.get("understanding") is not False:
         prompt = UND.apply_words(prompt, DATA, data.get("workflow_id") or "")   # the user's own words
+        if auto_words(data):
+            prompt = WORDS.plain_english(prompt)
     if slots.get("prompt") and not prompt:
         raise ValueError("Enter a prompt.")
     # Krea 2 Edit: "... Do not change/remove/replace: X, Y" -> the edit part + "Keep X and Y exactly as they are",
@@ -3584,6 +3782,9 @@ def submit_workflow_job(data):
         # an edit re-shoots the photo: only the options this engine really follows (none for Krea 2 Edit / Paint)
         camera = CAMERA.filter_for_edit(camera, CAMERA.edit_family(card))
     pe_input = prompt      # an edit's enhancer reads your words WITH the keep-clothing / removal / quality guards
+    alone = enhance_writes(data, card)
+    if alone and data.get("_typed_words") and str(data.get("prompt") or "").strip() in prompt:
+        pe_input = prompt.replace(str(data["prompt"]).strip(), data["_typed_words"], 1)      # ... as you typed them
     prompt_sent = prompt
     dialect = PD.for_card(card)
     is_image = card.get("media") == "image"
@@ -3760,6 +3961,7 @@ def submit_workflow_job(data):
     }
     g, used_seed = WF.fill(card, graph, values, APP_OUT + "/wf/" + card["id"])
     notes += values.pop("_lora_notes", None) or []
+    apply_safe(card, g, data, res, aspect, images, notes)
     if card.get("fit_picture1"):
         fit_picture1(card, g, images)
     if IDEO.fits(card):
@@ -3770,7 +3972,7 @@ def submit_workflow_job(data):
             smart = smart_edit_plan(data, (assist_info or {}).get("intent"), len(images), bool(inpaint))
         IDEO.wire(g, data, boost_intent(data, assist_info, len(images)) if images else "", len(images),
                   picture_size(images[0]) if images else None, own_writer, words, bool(inpaint), manual, camera)
-        if smart:
+        if smart and "use_snap" in g:      # the Multi-reference workflow has no Snapback step: it runs as it is
             fit, lat = g["fit1"]["inputs"], g["lat"]["inputs"]
             SMART.wire(g, smart, len(images), g["use_snap"]["inputs"]["switch"] is True,
                        not inpaint and (fit["width"], fit["height"]) == (lat["width"], lat["height"]))
@@ -3943,6 +4145,8 @@ def submit_workflow_job(data):
             pe_on = False
             job["note"] = (job.get("note", "") + " No Prompt Enhancer model is installed, so your own prompt was used.").strip()
             job["message"] = job["note"]
+            if alone:
+                enricher_took_over(job)
     if pe_on:
         pe_task = card.get("pe_task") or ("edit" if images else "t2i")
         pe_media = card.get("media") or "image"
@@ -3954,8 +4158,9 @@ def submit_workflow_job(data):
             extra = "Target edit model: %s." % (card.get("name") or card.get("family") or "an image-editing model")
         else:
             extra = dialect.get("hint") or ""
-        if assist_info:
-            extra = (ASSIST.pe_task_prefix(assist_info) + "\n" + extra).strip()
+        told = ASSIST.facts_only(assist_info) if assist_info and alone else assist_info
+        if told:
+            extra = (ASSIST.pe_task_prefix(told) + "\n" + extra).strip()
         if long_secs and pe_media == "video":
             lc = long_clip or 5.0
             clips = max(1, int(round(long_secs / lc))) if use_clips else max(1, int(-(-long_secs // lc)))
@@ -3971,14 +4176,14 @@ def submit_workflow_job(data):
             "pe_loras": [l for l in (data.get("loras") or []) if isinstance(l, dict)],
             "pe_clip_used": pe_clip_used, "pe_small_model": pe_small,
             "mode": pe_task, "pe_images": list(images) if pe_task == "edit" else [],
-            "pe_system_extra": ASSIST.pe_system_addon(assist_info) if assist_info else "",
+            "pe_system_extra": ASSIST.pe_system_addon(told) if told else "", "enhance_alone": alone,
             "pe_task_extra": extra,
             "pe_system_override": pe_override(card.get("id"), pe_task),
             "wf_prompt_slots": slots.get("prompt") or [],
             "prompt_style": card.get("prompt_style") or "",
             "prompt_trigger": card.get("prompt_trigger") or "",
             "prompt_suffix": card.get("prompt_suffix") or "",
-            "frames_n": len(images), "seconds": seconds, "words_on": understand, "asked": data.get("prompt") or "", "opening": opening,
+            "frames_n": len(images), "seconds": seconds, "words_on": understand, "asked": data.get("prompt") or "", "opening": "" if alone else opening,
             "roles": (assist_info or {}).get("roles") or [],
             "ref_mode": bool(data.get("ref_mode")),
         })
@@ -4294,7 +4499,8 @@ def apply_wf_enhanced_prompt(job):
     if job.get("prompt_style") == "h3":
         text = WF.h3_wrap(text, job.get("prompt_trigger") or "", job.get("video_long_secs") or 0, plain=bool(job.get("words_on")), asked=job.get("asked"))
     elif job.get("words_on") and dialect.get("id") in ("ltx", "generic_video"):
-        text = CRAFT.ltx_prompt(text, PLAIN.sounds(CRAFT.without_music(job.get("asked") or "")), job.get("asked") or "")
+        heard = [] if job.get("enhance_alone") else PLAIN.sounds(CRAFT.without_music(job.get("asked") or ""))
+        text = CRAFT.ltx_prompt(text, heard, job.get("asked") or "")
     elif job.get("prompt_style") == "h3_frames":
         text = WF.h3_frames(text, job.get("frames_n") or 1, job.get("seconds"))
         if job.get("words_on"):
@@ -5578,6 +5784,8 @@ def submit_job(data):
         data["prompt"] = unwrap_instruction(data["prompt"])
         if data.get("auto_assist") is not False and auto_words(data):
             data["_typed"] = data["prompt"]             # what the gallery and Reuse show
+            data["_typed_words"] = (UND.apply_words(data["prompt"], DATA, data.get("workflow_id") or "builtin")
+                                    if data.get("understanding") is not False else data["prompt"]).strip()
             data["prompt"] = WORDS.plain_english(UND.apply_words(data["prompt"], DATA, data.get("workflow_id") or "builtin")
                                                  if data.get("understanding") is not False else data["prompt"])
     # a removal with LoRAs selected: they stay (your pick), with a plain tip about what they can do to it
@@ -5835,8 +6043,9 @@ def submit_job(data):
         boosted = bool(lora) and CB.attach(graph, WF._model_source(graph), lora, 1.0)
     model_notes += boost_notes
     if isinstance(assist_info, dict):
-        pe_system_extra = ASSIST.pe_system_addon(assist_info)
-        pe_task_extra = ASSIST.pe_task_prefix(assist_info)
+        told = ASSIST.facts_only(assist_info) if enhance_writes(data) else assist_info
+        pe_system_extra = ASSIST.pe_system_addon(told)
+        pe_task_extra = ASSIST.pe_task_prefix(told)
     else:
         pe_system_extra = ""
         pe_task_extra = ""
@@ -5936,6 +6145,9 @@ def submit_job(data):
     job["assist_preview"] = assist_info.get("prompt") or prompt_sent
     job["pe_system_extra"] = pe_system_extra
     job["pe_task_extra"] = pe_task_extra
+    job["enhance_alone"] = enhance_writes(data)
+    if job["enhance_alone"] and not pe:
+        enricher_took_over(job)
     jobs[job["id"]] = job
     order.append(job["id"])
     with q_cv:
@@ -6380,6 +6592,8 @@ def _worker():
                 job["status"] = "running"
                 job["message"] = "Enhancing prompt (%s)..." % ("Quality" if job.get("pe_mode") == "quality" else "Fast")
                 ran = run_prompt_enhancer(job)
+                if not ran and job.get("enhance_alone"):
+                    enricher_took_over(job)
                 if job["status"] == "cancelled":
                     continue
                 if ran and job.get("workflow_id"):
@@ -8579,6 +8793,8 @@ class H(BaseHTTPRequestHandler):
                 except Exception:
                     card = {}
             if card.get("media") == "video":
+                if enhance_writes(dict(data, auto_assist=enabled), card):
+                    return self.j({"prompt": alias_info["text"], "read": [], "video": True, "appended": "", "intent": "video", "enhance": True})
                 said = PLAIN.video_text(alias_info["text"], n) if enabled and plain else alias_info["text"]
                 return self.j({"prompt": said, "read": slang + PLAIN.video_labels(alias_info["text"]) if enabled and plain else [], "video": True,
                                "appended": said if said.strip() != alias_info["text"].strip() else "", "intent": "video"})
@@ -8607,6 +8823,8 @@ class H(BaseHTTPRequestHandler):
                     info["appended"] = "\n".join(c["desc"] for c in cap["content_change_instructions"] + cap["style_change_instructions"])
             spot = SMART.new_place(alias_info["text"]) if n == 1 and mode == "edit" and plain else None
             info["new_place"] = bool(spot and not spot["thing"])       # the page shows Krea 2 Edit's setting for it
+            if enhance_writes(dict(data, auto_assist=enabled), card):      # the enhancer writes it: nothing of this is sent
+                info.update(enhance=True, read=[], appended="", layout=None, layout_hint="")
             info["alias_text"] = alias_info["text"]
             info["alias_warnings"] = alias_info.get("warnings") or []
             return self.j(info)
@@ -8869,6 +9087,7 @@ def main():
     threading.Thread(target=_ws_thread, daemon=True).start()
     threading.Thread(target=_update_loop, daemon=True).start()
     threading.Thread(target=_worker, daemon=True).start()
+    threading.Thread(target=_lost_watch, daemon=True).start()
     _note_version()       # "Updated to x.y.z" once, after an update
     LORA_WORKER.start()   # LoRA trigger words from CivitAI / CivArchive, only while idle
     threading.Thread(target=_console_jobs, daemon=True).start()   # job changes -> the Console pill

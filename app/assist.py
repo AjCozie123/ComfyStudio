@@ -1734,3 +1734,10 @@ def swap_note(intent: str, prompt: str, n_images: int, family: str = "minimax_h3
     """The swap wording for one head / face swap, for when Auto understanding is off."""
     resolved = ["base"] + ["subject"] * max(1, int(n_images or 2) - 1)
     return _appendix_for(intent, resolved, False, False, prompt=prompt, family=family)
+
+
+def facts_only(assist_info):
+    """What the Prompt Enhancer may know when it writes alone (Automatic): how many pictures there are, the jobs YOU gave
+    them and whether they're references. None of the enricher's own reading, so the two can't pull in different directions."""
+    info = assist_info or {}
+    return dict(info, intent="", layout=None, appended="", appearances=[], roles=info.get("roles_in") or [], read=["as asked"])

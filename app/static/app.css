@@ -1382,6 +1382,9 @@ body.gs-open:not(.gs-expand) #krea-hint { display: none; }
 .np-status { color: var(--muted); font-size: 13px; }
 
 /* ===== Enhance token dial v20261112zc ===== */
+.pe-enricher { margin: 10px 0 0; padding: 9px 11px; border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 8px; font-size: 13px; color: var(--muted); }
+.pe-enricher strong { display: block; color: var(--text); font-weight: 600; }
+.pe-enricher.is-off { border-color: var(--warn); }
 .pe-tok { margin-top: 12px; }
 .pe-tok input[type=range] { width: 100%; accent-color: var(--accent, #6aa0ff); }
 .pe-tok-val { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }

@@ -8,7 +8,7 @@
    "for": "MiniMax H3 video and image edit",
    "needs": {
     "node": "MiniMaxH3AIOSpeed",
-    "input": "later_clips_lora"
+    "input": "tiled_decode"
    }
   },
   {

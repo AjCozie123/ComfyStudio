@@ -18,6 +18,14 @@
   <a href="#if-something-goes-wrong">Help</a>
 </p>
 
+<p align="center">
+  <a href="https://raw.githubusercontent.com/AjCozie123/ComfyStudio/media/comfy-studio-showreel.mp4"><img src="https://raw.githubusercontent.com/AjCozie123/ComfyStudio/media/preview.webp" width="800" alt="Typing an edit in Comfy Studio, then quick before and after examples"></a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/AjCozie123/ComfyStudio/media/comfy-studio-showreel.mp4"><b>Download the full video</b></a> (2 min 43 s, with music, 10 MB)
+</p>
+
 ![The Create page, with recent pictures behind the prompt box](docs/create.jpg)
 
 I built Comfy Studio because I love what ComfyUI can do, but not everyone wants to work with a screen full of nodes.

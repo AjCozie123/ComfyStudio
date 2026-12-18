@@ -48,10 +48,11 @@ CATEGORIES = [
         "id": "move",
         "label": "Camera move / position",
         "options": [
-            {"id": "orbit_left_45", "label": "Orbit left 45°", "phrase": "camera orbited 45 degrees to the left of the original viewpoint", "vphrase": "the camera slowly orbits 45 degrees to the left around the subject"},
-            {"id": "orbit_right_45", "label": "Orbit right 45°", "phrase": "camera orbited 45 degrees to the right of the original viewpoint", "vphrase": "the camera slowly orbits 45 degrees to the right around the subject"},
-            {"id": "orbit_left_90", "label": "Orbit left 90°", "phrase": "camera orbited 90 degrees to the left of the original viewpoint", "vphrase": "the camera orbits 90 degrees to the left around the subject"},
-            {"id": "orbit_right_90", "label": "Orbit right 90°", "phrase": "camera orbited 90 degrees to the right of the original viewpoint", "vphrase": "the camera orbits 90 degrees to the right around the subject"},
+            # left / right = the SUBJECT's left / right side, the same as Side profile (left) and EDIT_PHRASE below
+            {"id": "orbit_left_45", "label": "Orbit left 45°", "phrase": "three-quarter view from the subject's left side, the camera moved about 45 degrees around them", "vphrase": "the camera slowly orbits about 45 degrees around the subject toward their left side"},
+            {"id": "orbit_right_45", "label": "Orbit right 45°", "phrase": "three-quarter view from the subject's right side, the camera moved about 45 degrees around them", "vphrase": "the camera slowly orbits about 45 degrees around the subject toward their right side"},
+            {"id": "orbit_left_90", "label": "Orbit left 90°", "phrase": "side-profile view from the subject's left, the camera moved 90 degrees around them", "vphrase": "the camera orbits 90 degrees around the subject until it sees their left side in profile"},
+            {"id": "orbit_right_90", "label": "Orbit right 90°", "phrase": "side-profile view from the subject's right, the camera moved 90 degrees around them", "vphrase": "the camera orbits 90 degrees around the subject until it sees their right side in profile"},
             {"id": "rotate_front", "label": "Rotate to front", "phrase": "camera rotated around to a front view", "vphrase": "the camera circles around to a front view"},
             {"id": "rotate_back", "label": "Rotate to back", "phrase": "camera rotated around to a back view", "vphrase": "the camera circles around to a back view"},
             {"id": "closer", "label": "Move closer", "phrase": "camera moved closer to the subject", "vphrase": "slow push-in, the camera moves closer to the subject"},

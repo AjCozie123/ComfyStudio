@@ -2572,6 +2572,129 @@ def _maybe_memory_retry(job, text):
     return True
 
 
+# ---------------------------------------------------------------- a run that stopped moving
+# 2026-12-18: an H3 edit froze in step 5 of 6 (steps took 9 s; nothing for 5+ minutes; the graphics card "100% busy" at
+# 40 W). ComfyUI's own interrupt did nothing (it only checks between steps), and the frozen process took ~3 minutes to
+# close after it was killed. Only a ComfyUI restart frees the card, so a stuck run is restarted and made once more.
+STALL_MIN = 300          # seconds without a new step before a run counts as stuck ...
+STALL_STEPS = 12         # ... or this many times its usual step, whichever is longer (a slow video step is fine)
+_STALL = {"restarting": False}
+
+
+def _stalled(job, st):
+    """Seconds since the last step once the run has clearly stopped moving, else None. Only in the middle of the
+    steps: loading a model or saving a video has no steps and can take minutes."""
+    v, m, now = job.get("progress") or 0, job.get("progress_max") or 0, time.time()
+    key = (job.get("node"), v, m)
+    old = st.get("key")
+    if key != old:
+        if old and old[0] == key[0] and old[2] == m and v == old[1] + 1:
+            st.setdefault("steps", []).append(now - st["t"])
+        st.update(key=key, t=now)
+        return None
+    if not (1 <= v < m) or not st.get("steps"):
+        return None
+    steps = sorted(st["steps"])
+    quiet = now - st["t"]
+    return quiet if quiet > max(STALL_MIN, STALL_STEPS * steps[len(steps) // 2]) else None
+
+
+def _hard_restart_comfy():
+    """Close a frozen ComfyUI, wait until it has really gone, start it again. -> '' when it answers again, or why not.
+    Caller sets _STALL['restarting'] and COMFY_STYLE['busy'] (so a waiting job doesn't start a second copy)."""
+    try:
+        stop_comfy(force=True)
+    except ValueError as e:              # a frozen process that is already closing says "access denied": keep waiting
+        log.info("stuck run: stop ComfyUI: %s", e)
+    t0 = time.time()
+    while _comfy_port_open(timeout=1) and time.time() - t0 < 360:
+        time.sleep(3)
+    if _comfy_port_open(timeout=1):
+        return ("ComfyUI froze and didn't close. Close the ComfyUI window yourself (or restart the PC), then "
+                "press send again.")
+    log.info("stuck run: ComfyUI closed after %.0f s, starting it again", time.time() - t0)
+    _comfy_start["t"] = 0
+    prof = (hardware() or {}).get("profile") or "everyday"
+    try:
+        start_comfy(prof if prof in PROFILE_NAMES else "everyday")
+    except Exception as e:
+        return "ComfyUI froze, and Comfy Studio couldn't start it again (%s). Start ComfyUI, then press send again." % e
+    _oi["t"] = 0
+    return "" if _comfy_back(300) else "ComfyUI froze and didn't come back after a restart. Start it, then press send again."
+
+
+def _requeue(job, message):
+    for k in ("prompt_id", "node"):
+        job.pop(k, None)
+    job.update(progress=0, progress_max=0, error="", status="queued", message=message)
+    with q_cv:
+        job_q.append(job["id"])
+        q_cv.notify()
+
+
+def _recover_stalled(job, quiet, again=True):
+    """A run stuck for `quiet` seconds: restart ComfyUI and (once) make it again. Cancelled jobs only get the restart."""
+    at = "step %d of %d" % (job.get("progress") or 0, job.get("progress_max") or 0)
+    stuck = "It got stuck at %s for %d minutes" % (at, max(1, int(quiet // 60)))
+    if not _comfy_local():
+        job.update(status="error", t_done=time.time(),
+                   error="%s. Restart ComfyUI on its computer, then press send again." % stuck)
+        return
+    retry = again and not job.get("test_run") and job.get("_stall_tries", 0) < 1
+    if job.get("status") != "cancelled":
+        job["status"] = "queued"
+        job["message"] = stuck + ". Restarting ComfyUI%s (a few minutes)…" % (", then trying again" if retry else "")
+    if _STALL["restarting"] or COMFY_STYLE.get("busy"):
+        if retry:                            # a restart is already on its way: wait for it, then go again
+            job["_stall_tries"] = job.get("_stall_tries", 0) + 1
+            job["note"] = (job.get("note", "") + " " + stuck + ", so ComfyUI was restarted and it was made again.").strip()
+            _requeue(job, job["message"])
+        return
+    _STALL["restarting"] = COMFY_STYLE["busy"] = True
+    if retry:
+        job["_stall_tries"] = job.get("_stall_tries", 0) + 1
+
+    def work():
+        try:
+            err = _hard_restart_comfy()
+        except Exception as e:
+            log.exception("stuck run: restart")
+            err = "ComfyUI froze, and restarting it failed (%s). Start ComfyUI, then press send again." % e
+        finally:
+            _STALL["restarting"] = COMFY_STYLE["busy"] = False
+        if job.get("status") == "cancelled":
+            job["message"] = "Cancelled. ComfyUI had frozen, so it was restarted." if not err else "Cancelled. " + err
+            return
+        if err:
+            job.update(status="error", error=stuck + ". " + err, t_done=time.time())
+        elif retry:
+            job["note"] = (job.get("note", "") + " " + stuck + ", so ComfyUI was restarted and it was made again.").strip()
+            _requeue(job, "ComfyUI restarted. Trying again…")
+        else:
+            job.update(status="error", t_done=time.time(),
+                       error=stuck + (" again" if job.get("_stall_tries") else "") + ", so ComfyUI was restarted. Try "
+                             "a smaller size, or switch ComfyUI to Low memory, then press send again.")
+    threading.Thread(target=work, daemon=True).start()
+    log.info("job %s stuck at %s for %.0f s: restarting ComfyUI%s", job.get("id"), at, quiet, " and retrying" if retry else "")
+
+
+def _watch_cancel(job, pid):
+    """Cancel only asks ComfyUI to stop between steps. If it is frozen inside one, nothing happens and every later
+    job waits behind it, so: still running and not moving 45 s later -> restart ComfyUI (the job stays cancelled)."""
+    def run():
+        v0 = (live.get("prompt_id"), live.get("value"), live.get("node"))
+        time.sleep(45)
+        try:
+            still = pid in _queue_prompt_ids(comfy("GET", "/queue", timeout=10).get("queue_running"))
+        except Exception:
+            return
+        if still and (live.get("prompt_id"), live.get("value"), live.get("node")) == v0:
+            log.info("cancelled job %s: ComfyUI didn't stop it within 45 s, restarting ComfyUI", job.get("id"))
+            job["message"] = "Cancelled. ComfyUI is frozen, so it's being restarted (a few minutes)…"
+            _recover_stalled(job, 45, again=False)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _clear_crash_flag():
     """Killing ComfyUI's python makes its run_comfyui.bat write comfy_crashed.flag, and the AI Studio keeper then
     "recovers" ComfyUI about 20 s later (a Stop that undid itself; once that restart died half-way). A deliberate
@@ -5888,6 +6011,7 @@ def cancel(job_id):
             comfy("POST", "/queue", {"delete": [pid]})
         except Exception:
             pass
+        _watch_cancel(job, pid)
     return "Cancelled."
 
 
@@ -5989,6 +6113,7 @@ def _wait_for_job(job):
     pid = job["prompt_id"]
     t0 = time.time()
     lost = {}
+    stall = {}                     # _stalled(): when the last step came, and how long steps usually take
     # no time limit: a long video, or a job waiting behind others, can take hours. _prompt_lost ends the wait when ComfyUI
     # closed or no longer has the job (the old 40 minute limit lost finished videos: they never reached the Library)
     while True:
@@ -6032,6 +6157,7 @@ def _wait_for_job(job):
                         pid = _start_ref_extend(job)
                         t0 = time.time()
                         lost = {}
+                        stall = {}
                         continue
                     except Exception as e:
                         log.exception("reference extend")
@@ -6109,9 +6235,18 @@ def _wait_for_job(job):
             job["node"] = live.get("node")
             if job["progress_max"]:
                 job["message"] = "Generating… %d / %d" % (job["progress"], job["progress_max"])
+            quiet = _stalled(job, stall)
+            if quiet and not done_events.get(pid):
+                _recover_stalled(job, quiet)
+                return
         gone = _prompt_lost(pid, lost)
         if gone and not done_events.get(pid):
             if _maybe_memory_retry(job, gone):
+                return
+            if _STALL["restarting"] and not job.get("test_run") and job.get("_stall_tries", 0) < 1:
+                # another run froze and ComfyUI is being restarted: this one was waiting behind it, so go again
+                job["_stall_tries"] = job.get("_stall_tries", 0) + 1
+                _requeue(job, "ComfyUI is restarting after a frozen run. This will start again by itself…")
                 return
             job["status"] = "error"
             job["error"] = gone
@@ -6221,6 +6356,10 @@ def _worker():
         if not job or job["status"] == "cancelled":
             continue
         try:
+            t_wait = time.time()
+            while _STALL["restarting"] and time.time() - t_wait < 600 and job["status"] != "cancelled":
+                job["message"] = "Waiting for ComfyUI to restart after a frozen run…"
+                time.sleep(2)                # a frozen ComfyUI takes minutes to close: don't hand it new work
             err = ensure_comfy(job)
             if err == "cancelled" or job["status"] == "cancelled":
                 continue

@@ -1898,6 +1898,9 @@ KREA_INTENT_KNOBS = {
     # change stays 'aligned' (background and framing kept) at 1.0, the strength the LoRAs were trained at, which lets
     # the body move without the old pose staying pinned. 'beside' is only for person-into-scene (two pictures).
     "restage": {"lora": "identity", "ref_boost": 1.0, "position": "aligned (trained)", "grounding_px": 768},
+    # somebody in a new place (one photo): the card's own setting for it, 'beside' at 2, so the old room isn't laid under
+    # the new picture. The server picks this one from the words (krea_new_place); the page never sends it.
+    "newplace": {"lora": "identity", "ref_boost": 2.0, "position": "beside (right of target)", "grounding_px": 768},
     # turning the person / changing which side we see. 2026-11-15 test (side profile, one photo): 1.0 only turned her
     # three-quarters; 0.5 gave the full profile with the same room and light ('beside' / 'bag of features' turned her
     # too but redrew the whole room)

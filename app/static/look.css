@@ -318,3 +318,17 @@ body:not(.manual-ui) #prompt::placeholder { white-space: nowrap; }      /* a lon
 .try-x:hover { color: var(--text); }
 .try-card p:last-of-type { margin-bottom: 8px; }
 .try-go { align-self: flex-start; margin-top: auto; font-variant-numeric: tabular-nums; }
+
+/* News: To download for what you already use */
+#news-get { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.nw-get { padding: 16px; border: 1px solid var(--line-2); border-radius: 18px; background: var(--surface); }
+.nw-get h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.nw-get > p, .nw-get-all p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.nw-get ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.nw-get li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); }
+.nw-get li > div { min-width: 0; }
+.nw-get li b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.nw-get li small { font-size: 12.5px; color: var(--muted); }
+.nw-get li .chip-btn { flex: none; }
+.nw-get-all { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.nw-get-all p { flex: 1 1 320px; }

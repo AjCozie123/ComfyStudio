@@ -73,6 +73,7 @@
     seenAdd((NEWS.items || []).map((i) => i.id));
     syncDot();
     renderWorkflows();
+    renderGet();
     loadRemote().then((d) => { if (ver && d && d.version) ver.textContent = "You have version " + d.version + "."; });
   }
 
@@ -90,6 +91,50 @@
         + esc(c.name || i.title) + "</span>" + state + '<small>' + esc(i.summary) + "</small></button>";
     }).join("");
     bindTry(box);
+  }
+
+  /* ---------- To download for what you already use ----------
+     Helper files for workflows this PC can already run (server: EXTRAS) and ComfyUI add-ons that are missing or old.
+     New engines aren't listed here: the cards on Create and Set up do that. */
+  let getTimer = 0;
+  async function toGet() {
+    let it = null, packs = [];
+    try { it = ((await (await fetch("/api/install/plan?id=extras")).json()).items || [])[0] || null; } catch (e) {}
+    try { packs = ((await (await fetch("/api/nodes/required")).json()).packs || []).filter((p) => !p.installed || p.outdated); } catch (e) {}
+    const files = ((it && it.files) || []).filter((f) => !f.present);
+    if (!it || !it.features.length) packs = [];            // nothing set up yet: Set up brings the add-ons along
+    return { it, files, packs, gb: files.reduce((n, f) => n + (f.size_gb || 0), 0) };
+  }
+  async function renderGet() {
+    clearTimeout(getTimer);
+    const d = await toGet(), box = $("news-get"), any = d.files.length || d.packs.length;
+    $("nw-get").classList.toggle("hidden", !any);
+    $("nw-get-link").classList.toggle("hidden", !any);
+    if (!any) { box.innerHTML = ""; return; }
+    let dl = null;
+    try { dl = await (await fetch("/api/install/progress", { cache: "no-store" })).json(); } catch (e) {}
+    const coming = new Set([dl && dl.active].concat((dl && dl.queue) || []).filter(Boolean).map((x) => x.file));
+    const btn = (files, label) => '<button type="button" class="chip-btn' + (files.length > 1 ? " primary" : "") + '" data-get="' + esc(files.map((f) => f.file).join("|")) + '">' + esc(label) + "</button>";
+    const fileRow = (f) => '<li><div><b>' + esc(f.file) + "</b><small>" + (f.size_gb ? esc(size(f.size_gb)) + " · " : "")
+      + (f.page ? '<a href="' + esc(f.page) + '" target="_blank" rel="noopener">Its page</a> · ' : "") + "goes in models/" + esc(f.folder) + "</small></div>"
+      + (coming.has(f.file) ? '<span class="nw-ok">Downloading</span>' : f.url && f.target_dir ? btn([f], "Download") : "") + "</li>";
+    const left = d.files.filter((f) => !coming.has(f.file) && f.url && f.target_dir);
+    box.innerHTML = ((d.it && d.it.features) || []).map((x) => {
+      const fs = d.files.filter((f) => x.files.includes(f.file));
+      return fs.length ? '<article class="nw-get"><h3>' + esc(x.name) + "</h3><p>" + esc(x.why) + "</p><ul>" + fs.map(fileRow).join("") + "</ul></article>" : "";
+    }).join("")
+      + (d.packs.length ? '<article class="nw-get"><h3>ComfyUI add-ons</h3><p>Press Install on the Workflows page. Comfy Studio adds them and restarts ComfyUI for you.</p><ul>'
+        + d.packs.map((p) => "<li><div><b>" + esc(p.folder) + "</b><small>" + esc(p.for) + (p.outdated ? " · newer version" : "") + (p.repo ? ' · <a href="https://github.com/' + esc(p.repo) + '" target="_blank" rel="noopener">Its page</a>' : " · comes with Comfy Studio") + "</small></div></li>").join("")
+        + '</ul><button type="button" class="chip-btn primary" data-try="workflows">Open Workflows</button></article>' : "")
+      + (d.files.length ? '<div class="nw-get-all">' + (left.length > 1 ? btn(left, "Download all · " + size(left.reduce((n, f) => n + (f.size_gb || 0), 0))) : "")
+        + "<p>Download puts each file in the right place by itself. To do it by hand, open its page, download the file and save it in that folder inside ComfyUI.</p></div>" : "");
+    bindTry(box);
+    box.querySelectorAll("[data-get]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      if (window.__startDownload) await window.__startDownload("extras", b.dataset.get.split("|"));
+      renderGet();
+    }));
+    if (coming.size && document.body.classList.contains("view-news")) getTimer = setTimeout(renderGet, 4000);
   }
 
   async function loadRemote() {
@@ -142,6 +187,9 @@
       }, 250);
     } else if (a.startsWith("engine:")) {
       openEngine(a.slice(7));
+    } else if (a === "get") {
+      setView("news");
+      renderGet().then(() => { const s = $("nw-get"); if (!s.classList.contains("hidden")) s.scrollIntoView({ behavior: "smooth", block: "start" }); else if (typeof toast === "function") toast("You already have everything", 3000); });
     } else if (a === "downloads") {
       if (window.openDownloads) window.openDownloads();
     } else if (a === "enhance") {
@@ -185,7 +233,7 @@
   const hiddenGet = () => { try { return JSON.parse(localStorage.getItem("cs.try.hidden") || "[]"); } catch (e) { return []; } };
   const hiddenAdd = (ids) => { try { localStorage.setItem("cs.try.hidden", JSON.stringify([...new Set(hiddenGet().concat(ids))])); } catch (e) {} };
   const size = (v) => v >= 1 ? v.toFixed(v < 10 ? 1 : 0) + " GB" : Math.max(1, Math.round(v * 1000)) + " MB";
-  let tryTimer = 0;
+  let tryTimer = 0, getTurn = 0, getIds = [];
   const plans = {};                // what's still to download, per workflow
 
   async function openEngine(id, ask) {
@@ -256,8 +304,22 @@
       });
     });
     if (busy) tryTimer = setTimeout(paintTry, 3000);
+    // files and add-ons that improve what you already use: one card, until you have them or hide it
+    const turn = ++getTurn, d = await toGet(), ids = d.files.map((f) => "get-" + f.file).concat(d.packs.map((p) => "get-" + p.folder));
+    if (turn !== getTurn) return;                // painted again meanwhile
+    getIds = ids.some((i) => !hiddenGet().includes(i)) ? ids : [];
+    strip.classList.toggle("hidden", !shown.length && !getIds.length);
+    if (getIds.length) {
+      const names = d.it.features.filter((x) => d.files.some((f) => x.files.includes(f.file))).map((x) => x.name);
+      row.insertAdjacentHTML("afterbegin", '<article class="try-card"><button type="button" class="try-x" aria-label="Hide this">✕</button>'
+        + '<span class="try-name">For what you already use</span><h3>New files to download</h3><p>'
+        + esc(names.length ? "They improve: " + names.join(", ") + "." : "ComfyUI add-ons to install or update.") + '</p><button type="button" class="chip-btn primary try-go">See what to get'
+        + (d.gb ? " · " + esc(size(d.gb)) : "") + "</button></article>");
+      row.firstChild.querySelector(".try-x").addEventListener("click", () => { hiddenAdd(ids); getIds = []; row.firstChild.remove(); strip.classList.toggle("hidden", !row.children.length); });
+      row.firstChild.querySelector(".try-go").addEventListener("click", () => go("get"));
+    }
   }
-  if ($("try-hide")) $("try-hide").addEventListener("click", () => { hiddenAdd(((NEWS && NEWS.spotlight) || []).map((i) => i.id)); paintTry(); });
+  if ($("try-hide")) $("try-hide").addEventListener("click", () => { hiddenAdd(((NEWS && NEWS.spotlight) || []).map((i) => i.id).concat(getIds)); paintTry(); });
   window.__paintTry = paintTry;
   window.addEventListener("comfy:up", () => setTimeout(paintTry, 1500));      // ComfyUI just started: now it can tell what's here
   paintTry();

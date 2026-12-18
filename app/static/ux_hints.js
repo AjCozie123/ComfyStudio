@@ -12,7 +12,7 @@
     "res-trigger": "Shape and size of the picture. Bigger = sharper but slower.",
     "vsize-pill": "Shape and quality (resolution) of the video.",
     "vlen-pill": "How long the video is.",
-    "kind-pill": "Edit Picture 1 (keep it, change parts) or make a new scene from your pictures.",
+    "kind-pill": "How your pictures are used. Edit Picture 1 keeps it and changes parts; Reference makes a new scene. Ideogram: Auto, Precise or Multi-reference.",
     "quality-pill": "Enhance: lets the app rewrite your prompt with more detail before sending. Off = your words exactly.",
     "camera-open": "Camera: angle, shot and lens (close-up, wide, from above ...). Any = the model decides.",
     "roles-pill": "Roles: what each picture is for (the person, the outfit, the background ...). Auto works it out.",

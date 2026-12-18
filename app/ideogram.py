@@ -33,6 +33,13 @@ def fits(card):
     return str((card or {}).get("id") or "").startswith("ideogram46_")
 
 
+def edit_type(card, data):
+    """Automatic's own choice for Ideogram: "" = worked out from your words, "precise" = a change inside Picture 1,
+    "multi" = several pictures in one new picture. Manual has the two as workflows of their own."""
+    kind = str(data.get("edit_type") or "")
+    return kind if fits(card) and card.get("task") == "edit" and data.get("tune_mode") != "manual" and kind in ("precise", "multi") else ""
+
+
 def own_writer(card, data):
     """Enhance on Quality: Magic Prompt writes the caption, so the app's own enhancer has nothing to do."""
     return bool(fits(card) and data.get("pe") and data.get("pe_mode") == "quality")
@@ -73,7 +80,7 @@ def wire(g, data, intent, n_images, photo, writer, words="", painted=False, manu
     elif painted or not same:
         g["use_snap"]["inputs"]["switch"] = False          # (a painted area is pasted back into your picture by the app)
     elif not manual:
-        g["use_snap"]["inputs"]["switch"] = not camera and snapback(data.get("prompt"), intent, n_images)
+        g["use_snap"]["inputs"]["switch"] = not camera and data.get("edit_type") != "multi" and snapback(data.get("prompt"), intent, n_images)
     if painted or not same or not photo or not data.get("size_auto"):
         return
     if abs(math.log((photo[0] / float(photo[1])) / (lat["width"] / float(lat["height"])))) > 0.06:

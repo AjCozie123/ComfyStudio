@@ -312,14 +312,39 @@ def required_packs(app_dir):
         return []
 
 
-def required_status(app_dir, nodes_dir, have_classes):
-    """Each required pack with installed: True/False (its probe node is loaded, or its folder exists)."""
+def _same_files(a, b):
+    """Every .py file of pack a is in b, byte for byte."""
+    for dp, _dirs, fns in os.walk(a):
+        for fn in fns:
+            if fn.endswith(".py"):
+                src = os.path.join(dp, fn)
+                dst = os.path.join(b, os.path.relpath(src, a))
+                if not os.path.isfile(dst) or open(src, "rb").read() != open(dst, "rb").read():
+                    return False
+    return True
+
+
+def outdated(p, app_dir, nodes_dir, oi):
+    """A pack that ships with the app, loaded from an older copy that lacks an input this version uses ('needs').
+    -> 'update', 'restart' (the new copy is in place, ComfyUI still runs the old one) or ''."""
+    need, dest = p.get("needs"), os.path.join(nodes_dir, p["folder"])
+    if not need or not p.get("bundled") or need["node"] not in (oi or {}) or not os.path.isdir(dest):
+        return ""
+    if any(need["input"] in (part or {}) for part in ((oi[need["node"]].get("input") or {}).values())):
+        return ""
+    return "restart" if _same_files(os.path.join(app_dir, *p["bundled"].split("/")), dest) else "update"
+
+
+def required_status(app_dir, nodes_dir, have_classes, oi=None):
+    """Each required pack with installed: True/False (its probe node is loaded, or its folder exists).
+    oi (ComfyUI's node list): also marks packs of ours whose copy is too old as outdated."""
     out = []
     for p in required_packs(app_dir):
         folders = [p["folder"]] + list(p.get("aliases") or [])
         on_disk = any(os.path.isdir(os.path.join(nodes_dir, f)) for f in folders)
         loaded = bool(p.get("probe")) and p["probe"] in (have_classes or ())
-        out.append(dict(p, installed=on_disk or loaded, loaded=loaded))
+        old = outdated(p, app_dir, nodes_dir, oi)
+        out.append(dict(p, installed=on_disk or loaded, loaded=loaded and old != "restart", outdated=old == "update"))
     return out
 
 
@@ -346,9 +371,10 @@ def _fetch_pinned(repo, commit, staged, git_exe, opener=None):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-def start_required(app_dir, data_dir, nodes_dir, py, have_classes, git=None, opener=None):
-    """Install every missing required pack (pinned commits / bundled copy), one after another. Returns a job id."""
-    todo = [p for p in required_status(app_dir, nodes_dir, have_classes) if not p["installed"]]
+def start_required(app_dir, data_dir, nodes_dir, py, have_classes, git=None, opener=None, oi=None):
+    """Install every missing required pack (pinned commits / bundled copy), one after another. Returns a job id.
+    With oi, older copies of the app's own packs are replaced too (the old one goes to custom_nodes_quarantine)."""
+    todo = [p for p in required_status(app_dir, nodes_dir, have_classes, oi) if not p["installed"] or p["outdated"]]
     if not todo:
         raise ValueError("Every node pack Comfy Studio needs is already installed.")
     jid = "n%d" % int(time.time() * 1000)
@@ -372,6 +398,10 @@ def start_required(app_dir, data_dir, nodes_dir, py, have_classes, git=None, ope
                 if not os.path.isfile(os.path.join(staged, "__init__.py")):
                     raise ValueError("no __init__.py")
                 dest = os.path.join(nodes_dir, p["folder"])
+                if p["outdated"]:
+                    q = os.path.join(os.path.dirname(nodes_dir), "custom_nodes_quarantine")
+                    os.makedirs(q, exist_ok=True)
+                    os.rename(dest, os.path.join(q, "%s_%s" % (p["folder"], time.strftime("%Y%m%d_%H%M%S"))))
                 if os.path.exists(dest):
                     raise ValueError("a folder called %s is already in custom_nodes" % p["folder"])
                 shutil.move(staged, dest)

@@ -29,6 +29,7 @@ const state = {
   autoAssist: true,
   consistency: true,
   refMode: false,
+  editType: "",          // Ideogram in Automatic: "" (from your words) | "precise" | "multi". Per job, not remembered
   roles: [],
   camera: {},
   images: [],
@@ -2587,7 +2588,29 @@ function syncRoles() {
   if (state.roles.length > state.images.length) state.roles.length = state.images.length;
 }
 
+/* Edit Picture 1 / Reference: only for the engines it changes something for (the server says which: ref_choice).
+   Ideogram has its own choice in the same place. */
+function refMatters() {
+  const c = (window.__engineCard && window.__engineCard()) || null;
+  return !c || !!(c.ref_choice && (!$("auto-assist") || $("auto-assist").checked));
+}
+function ideoTypes() {
+  const c = (window.__engineCard && window.__engineCard()) || null;
+  return !!(c && c.id === "ideogram46_edit" && tuneMode() === "auto");
+}
+function setEditType(type) {
+  state.editType = type;
+  document.querySelectorAll("#edit-type button").forEach((b) => {
+    const on = b.dataset.editType === type;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  if (typeof syncPills === "function") syncPills();
+  scheduleAssistPreview();
+}
+
 function setEditKind(kind) {
+  if (kind === "ref" && !refMatters()) kind = "edit";
   state.refMode = kind === "ref";
   document.querySelectorAll("#edit-kind button").forEach((b) => {
     const on = (b.dataset.editKind === "ref") === state.refMode;
@@ -2812,6 +2835,7 @@ function bindAssistCamera() {
   document.querySelectorAll("#edit-kind button").forEach((b) => {
     b.addEventListener("click", () => setEditKind(b.dataset.editKind || "edit"));
   });
+  document.querySelectorAll("#edit-type button").forEach((b) => b.addEventListener("click", () => setEditType(b.dataset.editType)));
   if ($("camera-open")) $("camera-open").addEventListener("click", openCameraSheet);
   if ($("camera-close")) $("camera-close").addEventListener("click", closeCameraSheet);
   if ($("camera-backdrop")) $("camera-backdrop").addEventListener("click", closeCameraSheet);
@@ -3091,7 +3115,14 @@ function syncPills() {
     b.classList.toggle("is-on", m === "off" ? !peOn : (peOn && m === peMode));
   });
 
-  if ($("kind-pill-label")) $("kind-pill-label").textContent = state.refMode ? "Reference" : "Edit Picture 1";
+  const types = ideoTypes();
+  if ($("kind-pill-label")) {
+    $("kind-pill-label").textContent = types ? ({ precise: "Precise", multi: "Multi-reference" }[state.editType] || "Auto") : state.refMode ? "Reference" : "Edit Picture 1";
+    $("kind-pill").querySelector(".pill-k").textContent = types ? "Edit type" : "Mode";
+    $("kind-pop-title").textContent = types ? "Edit type" : "How to use your pictures";
+    $("edit-kind").classList.toggle("hidden", types);
+    $("edit-type").classList.toggle("hidden", !types);
+  }
 
   const cam = Object.keys(state.camera || {}).filter((k) => state.camera[k]).length;
   if ($("camera-pill-label")) $("camera-pill-label").textContent = cam ? (cam + " set") : "Any";
@@ -3517,12 +3548,20 @@ refreshAssistPreview = async function () {
         images: (state.images || []).map((r) => r && r.name).filter(Boolean),
         image_roles: state.roles || [],
         ref_mode: !!state.refMode,
+        edit_type: state.editType,
         enabled: !($("auto-assist") && !$("auto-assist").checked),
         camera: state.camera || {},
         mode: state.refMode ? "ref" : (state.mode === "edit" ? "edit" : "t2i"),
       }, currentAssistSize())),
     });
-    if (res.auto_ref && !state.refMode) {
+    if (ask === _assistAsk) {                      // Krea 2 Edit: somebody somewhere new has its own settings
+      window.__newPlaceText = res.new_place ? prompt : "";
+      if (card && card.edit_kind === "krea_edit") {
+        if (tuneMode() === "auto" && window.__applyModelRecipe) window.__applyModelRecipeQuiet();
+        if (window.__syncKreaHint) window.__syncKreaHint();
+      }
+    }
+    if (res.auto_ref && !state.refMode && refMatters()) {
       setEditKind("ref");
       const kind = (res.intent || "character sheet").replace(/_/g, " ");
       toast(kind.charAt(0).toUpperCase() + kind.slice(1) + " detected: switched to Reference", 3200);
@@ -4555,6 +4594,7 @@ function bindShell() {
   const KREA_KINDS = {
     action: { label: "Action in the same picture", lora: "identity", steps: 8, knobs: "ref_boost 1.5, aligned (scene kept), grounding 768" },
     restage: { label: "Pose change", lora: "identity", steps: 8, knobs: "ref_boost 1, aligned (background kept), grounding 768" },
+    newplace: { label: "New place", lora: "identity", steps: 8, knobs: "ref_boost 2, beside (new background), grounding 768" },
     turn: { label: "Turn / view (side profile, from behind)", lora: "identity", steps: 8, knobs: "ref_boost 0.5, aligned (room kept), grounding 768" },
     insert: { label: "Person into scene", lora: "identity", steps: 8, knobs: "person 2.5 beside, scene 1 aligned, grounding 768" },
     background: { label: "Background swap", lora: "general", steps: 8, knobs: "ref_boost 4, aligned, grounding 768" },
@@ -4600,6 +4640,7 @@ function bindShell() {
     }
     if (RX.remove.test(p)) return "remove";                                   // removals are General's job
     if (RX.turn.test(p) && !RX.place.test(p)) return "turn";                  // the person rotates: its own setting
+    if (window.__newPlaceText && window.__newPlaceText === p.trim()) return "newplace";       // the server read it (ideogram_smart.new_place)
     if (RX.pose.test(p) || RX.place.test(p)) return "restage";               // the whole body / view / place changes
     if (RX.body.test(p)) return "action";                                     // hands / arms act, same picture
     if (RX.background.test(p)) return "background";
@@ -4742,6 +4783,7 @@ function bindShell() {
     if (announce && before !== after) toast("Settings set for this model: " + steps + " steps, CFG " + cfg);
   }
   window.__applyModelRecipe = () => applyModelRecipe(true);
+  window.__applyModelRecipeQuiet = () => applyModelRecipe(false);
   function syncKreaHint() {
     const el = $("krea-hint");
     if (!el) return;
@@ -5025,6 +5067,7 @@ function bindShell() {
       auto_assist: !$("auto-assist") || $("auto-assist").checked,   // every engine (new pictures, edits, videos)
       image_roles: (state.roles || []).slice(),
       ref_mode: !!(state.mode === "edit" && state.refMode),
+      edit_type: state.editType,
       edit_intent: (card.edit_kind === "krea_edit" && tuneMode() === "auto") ? kreaKind(prompt, Math.min(state.images.length, most)) : null,
       keep_face: helperOn("krea-keepface"),
       keep_clothing: helperOn("keep-clothing"),
@@ -6929,13 +6972,14 @@ function bindShell() {
     if (c.media === "video" && c.task === "r2v" && (c.picture_max || 0) >= 2 && c.assist !== false) r.add("roles");
     if ((c.media === "video" || c.media === "image") && c.enhance !== false && (s.prompt || []).length) r.add("enhance");
     if (c.media === "image" && (c.picture_max || 0) >= 1 && c.assist !== false) {
-      r.add("edit_kind");
+      if (refMatters() || ideoTypes()) r.add("edit_kind");
       if ((c.picture_max || 0) >= 2) r.add("roles");
     }
     return r;
   }
   function syncRoles() {
     const r = roles();
+    if (state.refMode && state.mode === "edit" && state.media === "image" && !refMatters()) setEditKind("edit");
     Object.keys(PILLS).forEach((id) => {
       const el = $(id);
       if (el) el.classList.toggle("role-off", !r.has(PILLS[id]));
@@ -6959,6 +7003,7 @@ function bindShell() {
   };
   const baseSetMode = setMode;
   setMode = function () { const x = baseSetMode.apply(this, arguments); syncRoles(); return x; };
+  if ($("auto-assist")) $("auto-assist").addEventListener("change", syncRoles);      // Reference works through Auto understanding
   syncRoles();
 })();
 /* ===== end pill roles ===== */
@@ -9298,7 +9343,8 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
     let d;
     try { d = await api("/api/nodes/required"); } catch (e) { return; }
     const packs = d.packs || [];
-    const miss = packs.filter((p) => !p.installed);
+    const miss = packs.filter((p) => !p.installed || p.outdated);      // not here yet, or an older copy of one of ours
+    const old = miss.filter((p) => p.outdated).length;
     const broken = packs.filter((p) => p.installed && !p.loaded && p.load_error);
     const waiting = packs.filter((p) => p.installed && !p.loaded && !p.load_error);
     lastWaiting = waiting.length + broken.length;
@@ -9326,10 +9372,10 @@ let LISTS = {};   // the server's NSFW word lists (synonyms, sizes, undress word
       bindRestart(d);
       return;
     }
-    box.innerHTML = '<p class="np-title">' + miss.length + " add-on" + (miss.length === 1 ? "" : "s") + " for the built-in engines " + (miss.length === 1 ? "isn’t" : "aren’t") + " installed yet</p>"
+    box.innerHTML = '<p class="np-title">' + miss.length + " add-on" + (miss.length === 1 ? "" : "s") + " for the built-in engines " + (old ? "to install or update" : (miss.length === 1 ? "isn’t" : "aren’t") + " installed yet") + "</p>"
       + '<p class="pop-note">These are ComfyUI node packs the built-in engines use. Press <b>Install</b>: Comfy Studio adds the exact versions it was tested with and restarts ComfyUI so they load. Nothing to do by hand.</p>'
-      + '<ul class="np-list">' + miss.map((p) => "<li><b>" + esc(p.folder) + "</b> · " + esc(p.for) + "</li>").join("") + "</ul>"
-      + '<div class="np-actions"><button type="button" class="chip-btn primary" id="np-install">Install ' + (miss.length === 1 ? "it" : "all " + miss.length) + '</button>'
+      + '<ul class="np-list">' + miss.map((p) => "<li><b>" + esc(p.folder) + "</b> · " + esc(p.for) + (p.outdated ? " · newer version" : "") + "</li>").join("") + "</ul>"
+      + '<div class="np-actions"><button type="button" class="chip-btn primary" id="np-install">' + (old === miss.length ? "Update " : "Install ") + (miss.length === 1 ? "it" : "all " + miss.length) + '</button>'
       + '<span class="np-status" id="np-status"></span></div>';
     $("np-install").addEventListener("click", install);
   }

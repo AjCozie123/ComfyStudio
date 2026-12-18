@@ -411,6 +411,16 @@
    "url": "https://huggingface.co/enigmatic/gummycandy_qwen/resolve/main/gummycandy_qwen.safetensors",
    "directory": "loras"
   },
+  "h3_antiburn_universal_v1.safetensors": {
+   "name": "h3_antiburn_universal_v1.safetensors",
+   "url": "https://huggingface.co/Imagineer13/H3-Anti-Burn-LoRA/resolve/main/h3_antiburn_universal_v1.safetensors",
+   "directory": "loras"
+  },
+  "h3_image_fidelity_e10.safetensors": {
+   "name": "H3_Image_Fidelity_E10.safetensors",
+   "url": "https://huggingface.co/banyenbkk/H3_Image_Reference_Fidelity/resolve/main/H3_Image_Fidelity_E10.safetensors",
+   "directory": "loras"
+  },
   "hidream_e1_1_bf16.safetensors": {
    "name": "hidream_e1_1_bf16.safetensors",
    "url": "https://huggingface.co/Comfy-Org/HiDream-I1_ComfyUI/resolve/main/split_files/diffusion_models/hidream_e1_1_bf16.safetensors",
@@ -675,6 +685,11 @@
    "name": "krea2_turbo_int8_convrot.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_int8_convrot.safetensors",
    "directory": "diffusion_models"
+  },
+  "krea2realvae_v10.safetensors": {
+   "name": "krea2RealVae_v10.safetensors",
+   "url": "https://huggingface.co/artsyww/KREA2REALVAE/resolve/main/krea2RealVae_v10.safetensors",
+   "directory": "vae"
   },
   "lens_bf16.safetensors": {
    "name": "lens_bf16.safetensors",
@@ -941,6 +956,11 @@
    "url": "https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors",
    "directory": "vae"
   },
+  "minimax-h3-image-outpaint.safetensors": {
+   "name": "minimax-h3-image-outpaint.safetensors",
+   "url": "https://huggingface.co/ausboss/MiniMax-H3-Image-Outpaint-LoRA/resolve/main/minimax-h3-image-outpaint.safetensors",
+   "directory": "loras"
+  },
   "minimax_h3_audio_vae_fp32.safetensors": {
    "name": "minimax_h3_audio_vae_fp32.safetensors",
    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
@@ -979,6 +999,11 @@
   "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors": {
    "name": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+   "directory": "loras"
+  },
+  "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors": {
+   "name": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+   "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
    "directory": "loras"
   },
   "minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
@@ -1055,6 +1080,11 @@
    "name": "moss_image_sft_int8_convrot.safetensors",
    "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors",
    "directory": "diffusion_models"
+  },
+  "moss_sft_destripe_top64_bf16.safetensors": {
+   "name": "moss_sft_destripe_top64_bf16.safetensors",
+   "url": "https://huggingface.co/nynxz/MOSS-Image/resolve/main/loras/moss_sft_destripe_top64_bf16.safetensors",
+   "directory": "loras"
   },
   "netayumev35_pretrained_all_in_one.safetensors": {
    "name": "NetaYumev35_pretrained_all_in_one.safetensors",
@@ -1144,6 +1174,16 @@
   "qwen-edit-2509-multiple-angles.safetensors": {
    "name": "Qwen-Edit-2509-Multiple-angles.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/loras/Qwen-Edit-2509-Multiple-angles.safetensors",
+   "directory": "loras"
+  },
+  "qwen-image-2.1-consistency.safetensors": {
+   "name": "qwen-image-2.1-consistency.safetensors",
+   "url": "https://huggingface.co/ausboss/Qwen-Image-2.1-Consistency-LoRA/resolve/main/qwen-image-2.1-consistency.safetensors",
+   "directory": "loras"
+  },
+  "qwen-image-2.1-restore.safetensors": {
+   "name": "qwen-image-2.1-restore.safetensors",
+   "url": "https://huggingface.co/ausboss/Qwen-Image-2.1-Restore-LoRA/resolve/main/qwen-image-2.1-restore.safetensors",
    "directory": "loras"
   },
   "qwen-image-2512-fun-controlnet-union-2602.safetensors": {

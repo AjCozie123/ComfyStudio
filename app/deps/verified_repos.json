@@ -27,6 +27,47 @@
    "subdir": "text_encoders",
    "directory": "text_encoders",
    "pattern": "^ltx-2\\.3_text_projection_bf16\\.safetensors$"
+  },
+  {
+   "repo": "banyenbkk/H3_Image_Reference_Fidelity",
+   "directory": "loras",
+   "pattern": "^H3_Image_Fidelity_E10\\.safetensors$"
+  },
+  {
+   "repo": "ausboss/MiniMax-H3-Image-Outpaint-LoRA",
+   "directory": "loras",
+   "pattern": "^minimax-h3-image-outpaint\\.safetensors$"
+  },
+  {
+   "repo": "ausboss/Qwen-Image-2.1-Consistency-LoRA",
+   "directory": "loras",
+   "pattern": "^qwen-image-2\\.1-consistency\\.safetensors$"
+  },
+  {
+   "repo": "ausboss/Qwen-Image-2.1-Restore-LoRA",
+   "directory": "loras",
+   "pattern": "^qwen-image-2\\.1-restore\\.safetensors$"
+  },
+  {
+   "repo": "nynxz/MOSS-Image",
+   "subdir": "loras",
+   "directory": "loras",
+   "pattern": "^moss_sft_destripe_top64_bf16\\.safetensors$"
+  },
+  {
+   "repo": "Imagineer13/H3-Anti-Burn-LoRA",
+   "directory": "loras",
+   "pattern": "^h3_antiburn_universal_v1\\.safetensors$"
+  },
+  {
+   "repo": "lightx2v/Minimax-h3-Turbo",
+   "directory": "loras",
+   "pattern": "^minimax_h3_(?:fl2v_turbo_8step_v1\\.0|ref2v_turbo_8step_v1\\.0_768p)_comfyui_bf16\\.safetensors$"
+  },
+  {
+   "repo": "artsyww/KREA2REALVAE",
+   "directory": "vae",
+   "pattern": "^krea2RealVae_v10\\.safetensors$"
   }
  ],
  "named": [

@@ -11,6 +11,7 @@ import re
 import camera as CAMERA
 import appearance as APPEARANCE
 import craft as CRAFT
+import ideogram_smart as SCENE
 import plain as PLAIN
 
 ROLES = ("auto", "subject", "clothing", "accessory", "object", "style", "background")
@@ -1414,17 +1415,50 @@ PLAIN_EDITS = frozenset({"edit_single", "generic_multi", "remove_object", "backg
                          "subject_into_environment", "accessory_add", "object_insert"})
 
 
+_NEW_PLACE = frozenset({"subject_into_environment", "clothing_transfer", "accessory_add", "object_insert", "generic_multi"})
+
+
+def _taken_from(user, i):
+    """The words for what picture i gives: "the hat" in "the hat from <Picture 2>"."""
+    m = re.search(r"((?:[\w'-]+\s+){1,3})(?:from|in|on|of)\s+<picture %d>" % i, user, re.I)
+    return m.group(1).strip() if m else ""
+
+
+def _people_from(user, n):
+    return [i for i in range(2, n + 1) if CRAFT.kind(_taken_from(user, i)) == "person"]
+
+
+def _new_place_notes(said, user, resolved, appearances):
+    """Several pictures in a new place: nobody is pasted into the old photo, and each picture gives only what is taken from it."""
+    base, people = picture_tag(1), _people_from(user, len(resolved))
+    out = [PLAIN.edit_notes(said, base, keep=not people)]
+    if people:
+        out.append("The person from %s keeps their exact face, hair, body shape%s." % (base, "" if said["named"] or said["wear"] else " and clothes"))
+    for i in range(2, len(resolved) + 1):
+        role = "subject" if i in people else resolved[i - 1]
+        if role == "subject" and i not in people:      # guessed from a person elsewhere in the sentence
+            score = _role_score(_taken_from(user, i)) if _taken_from(user, i) else {}
+            role = max(score, key=lambda r: score[r]) if any(score.values()) else "object"
+        if role == "background":
+            return ""
+        out.append(_role_line(i, role, appearances))
+    if people:
+        out.append("Each person appears exactly once.")
+    return _norm(" ".join(x for x in out if x))
+
+
 def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
                         ref_mode: bool = False, enabled: bool = True,
                         camera=None, mode: str = "",
                         aspect=None, width=None, height=None, resolution=None,
-                        appearances=None, style="", plain=True, family="") -> dict:
+                        appearances=None, style="", plain=True, family="", stay=False) -> dict:
     """Return a structured result. If disabled or nothing to add, prompt == user prompt.
 
     `camera` is an optional {category: option_id} map. Camera notes are appended
     after Auto understanding, for Edit, Reference, or T2I.
     `style` "krea_edit" = one plain instruction (that engine was trained on them): a single short note, no keep lists.
     plain=False (Manual): the words are sent as typed, with only the picture notes.
+    stay=True (Ideogram's Precise image edit): always a change inside the photo, never read as a new place.
     """
     user = raw = (user_prompt or "").strip()
     n = int(n_images or 0)
@@ -1437,6 +1471,10 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
     if enabled and user and plain:
         said = PLAIN.read(user, n, ("ref" if ref_mode else "edit") if n else "t2i")
         user = said["clean"]
+        spot = SCENE.new_place(user) if n and not ref_mode and not stay else None
+        if spot and spot["image"] == 1:           # "she is sitting in a busy cafe": the old room goes, whatever the engine
+            PLAIN.move_to(said, spot)
+            said["plural"] = said["plural"] or bool(_people_from(user, n))
     roles_in = normalize_roles(image_roles, n, ref_mode=ref_mode)
     resolved = infer_roles(user, roles_in, ref_mode=ref_mode) if n else []
     camera_mode = (mode or ("ref" if ref_mode else ("edit" if n else "t2i"))).strip().lower()
@@ -1507,7 +1545,10 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
                 # "make it night and make her smile": "change ONLY the lighting" would forbid the smile
                 appendix = ("The new light reaches everything in the picture. " if intent == "relight" else "") + \
                     "Make every change the words ask for and keep the rest of <Picture 1> the same."
-        if said and said["light"] and intent == "subject_into_environment" and re.search(r"\b(?:make|turn|change|set)\b[^.]*\b(?:night|day|sunset|sunrise|dusk|dawn|morning|evening|dark|raining|snowing|foggy)\b", user, re.I):
+        moved = _new_place_notes(said, user, resolved, appearances) if said and n > 1 and said.get("new_place") and intent in _NEW_PLACE else ""
+        if moved:
+            appendix = moved
+        elif said and said["light"] and intent == "subject_into_environment" and re.search(r"\b(?:make|turn|change|set)\b[^.]*\b(?:night|day|sunset|sunrise|dusk|dawn|morning|evening|dark|raining|snowing|foggy)\b", user, re.I):
             # "put her next to him and make it night": matching the old light would argue with it
             appendix = appendix.replace("Match the lighting, perspective", "Match the perspective").replace(
                 "Keep the rest of <Picture 1> unchanged except for the requested edit.", "The new light falls on everyone and everything. Keep the rest of <Picture 1> the same.")

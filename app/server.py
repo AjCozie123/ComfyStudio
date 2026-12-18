@@ -3246,6 +3246,31 @@ def auto_words(data):
     return str(data.get("tune_mode") or "auto") != "manual" and not CRAFT.hands_off(data.get("prompt") or "")
 
 
+def ref_mode_matters(card):
+    """Does Edit Picture 1 / Reference change anything for this workflow? It only works through the notes assist.py writes,
+    so not for the engines without them, the character swap (its pictures have fixed jobs) or Ideogram (Edit type)."""
+    return bool(card.get("media") == "image" and card.get("task") == "edit" and card.get("assist", True) is not False
+                and card.get("edit_kind") != "char_swap" and not IDEO.fits(card))
+
+
+def krea_new_place(card, data, n_images):
+    """Krea 2 Edit, one photo, somebody somewhere new: the Identity LoRA with the old room not laid under the picture."""
+    if (card.get("edit_kind") != "krea_edit" or n_images != 1 or not auto_words(data) or data.get("inpaint_mask")
+            or data.get("edit_intent") not in ("restage", "action", "face", "general", "newplace")):
+        return
+    spot = SMART.new_place(data.get("prompt") or "")
+    if not spot or spot["thing"]:
+        if data["edit_intent"] == "newplace":
+            data["edit_intent"] = "restage"
+        return
+    data["edit_intent"] = "newplace"
+    models = data["models"] = dict(data.get("models") or {})
+    if "general_edit_v2" in str(models.get("1") or "").lower():        # a person is restaged by the Identity LoRA
+        have = combo_list(object_info(), "LoraLoaderModelOnly", "lora_name")
+        want = re.sub(r"general(?=_edit_v2)", "identity", models["1"], flags=re.I)
+        models["1"] = want if want in have else models["1"]
+
+
 def smart_edit_plan(data, intent, n_images, painted):
     """Ideogram 4.6 in Automatic: how Smart Edit reads this request, or None when the words go out as they are."""
     intent = intent or ASSIST.swap_intent(data.get("prompt") or "", n_images)
@@ -3258,9 +3283,7 @@ def smart_edit_plan(data, intent, n_images, painted):
         return None
     try:
         e = SMART.engine(object_info(), COMFY_ROOT)
-        if e is None:
-            return None
-        plan = SMART.read(IDEO.names(text) if n_images > 1 else text, n_images, e, painted)
+        plan = SMART.read(IDEO.names(text) if n_images > 1 else text, n_images, e, painted, stay=data.get("edit_type") == "precise")
     except Exception:
         log.exception("smart edit")
         return None
@@ -3308,6 +3331,12 @@ def submit_workflow_job(data):
         raise ValueError("This workflow needs %d picture%s. Add %s with + first." % (
             need, "" if need == 1 else "s", "it" if need == 1 else "them"))
     images = images[:most]
+    data = dict(data, edit_type=IDEO.edit_type(card, data), ref_mode=bool(data.get("ref_mode")) and (card.get("media") != "image" or ref_mode_matters(card)))
+    if data["edit_type"] == "multi" and len(images) < 2:
+        raise ValueError("Multi-reference edit needs 2 pictures. Add another with +, or set Edit type to Auto.")
+    if data["edit_type"] == "precise" and len(images) > 1:
+        images, ext_note = images[:1], (ext_note + " Precise image edit uses Picture 1 only.").strip()
+    krea_new_place(card, data, len(images))
     # video / audio inputs (a video to edit, a driving video, a voice clip): uploaded into the app's input folder
     media_in = {}
     for key, word, cnt in (("videos", "video", "video_min"), ("audios", "audio clip", "audio_min")):
@@ -3454,7 +3483,7 @@ def submit_workflow_job(data):
         try:
             assist_info = ASSIST.build_assist_prompt(
                 prompt, data.get("image_roles"), n_images=len(images), ref_mode=bool(data.get("ref_mode")) or video_refs,
-                enabled=True, camera=camera if is_image else {}, mode=a_mode, plain=plain,
+                enabled=True, camera=camera if is_image else {}, mode=a_mode, plain=plain, stay=data.get("edit_type") == "precise",
                 family=("qwen21_edit" if str(card.get("id") or "") == "qwen21_edit" else (dialect.get("id") or "")),
                 width=data.get("width"), height=data.get("height"))
             prompt_sent = assist_info["prompt"]
@@ -6523,7 +6552,7 @@ def remote_size_gb(url):
         req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "ComfyStudio"})
         with urllib.request.urlopen(req, timeout=10) as r:
             n = r.headers.get("X-Linked-Size") or r.headers.get("Content-Length")
-        gb = round(int(n) / 1e9, 2) if n else None
+        gb = (round(int(n) / 1e9, 2) or round(int(n) / 1e9, 4)) if n else None      # a 2 MB file isn't 0
     except Exception:
         return None
     if gb:
@@ -6600,6 +6629,52 @@ def _enhancer_plan_item(idx, fp, oi):
             "free_gb": INST.free_gb(next((f["target_dir"] for f in files if f.get("target_dir")), None) or COMFY_ROOT)}
 
 
+# Files the app adds to a workflow by itself (Consistency boost, More detail). They are in no workflow file, so Set up
+# can't list them: (what it's for, what you get, the workflows it helps, the files).
+EXTRAS = (
+    ("h3_image", "MiniMax H3 Image edits", "Keeps the same person, outfit and colours when the pose or scene changes, and "
+     "extends a picture without moving what's already there.", ("builtin",), (CB.H3_FIDELITY, CB.H3_OUTPAINT)),
+    ("qwen", "Qwen Image 2.1 edits", "Recolours, restyles and new backgrounds stay lined up with your photo, and old or "
+     "blurry photos are repaired more faithfully.", ("qwen21_edit",), (CB.QWEN_CONSISTENCY, CB.QWEN_RESTORE)),
+    ("krea2", "Krea 2 More detail", "A sharper finish when More detail is on.", ("krea2_t2i",), (CB.base(MD.REAL_VAE),)),
+    ("moss", "MOSS Image", "Removes faint stripes in skies and plain walls.", ("moss_t2i",), (CB.MOSS_DESTRIPE,)),
+    ("h3_long", "Long MiniMax H3 videos", "Faces stay natural from clip to clip instead of getting harsher.",
+     ("h3_long_t2v", "h3_long_i2v"), (CB.ANTI_BURN, CB.LONG_TURBO, CB.LONG_TURBO_REF)),
+)
+
+
+def _extras_plan_item(idx, fp, hw, oi):
+    """EXTRAS as a setup item, only for workflows this PC can already run."""
+    def ready(wid):
+        if wid == "builtin":
+            return not any(f["folder"] == "diffusion_models" and not f["present"] for f in _builtin_plan_item(idx, fp, hw, oi)["files"])
+        card = WF.get(wid)[0]
+        return not missing_main_models(card, oi) and fit_verdict(apply_effective(card, hw), hw).get("fit") != "no"
+
+    files, features = [], []
+    for key, name, why, wids, stems in EXTRAS if oi else ():
+        try:
+            if not any(ready(w) for w in wids):
+                continue
+        except Exception as e:
+            log.info("extras (%s): %s", key, e)
+            continue
+        fs = INST.plan_for({s: {"inputs": {"vae_name" if "vae" in s.lower() else "lora_name": s + ".safetensors"}} for s in stems}, idx, fp)
+        for f in fs:
+            f.update({"what": "Helper file", "for": name, "for_id": "extras", "page": INST.repo_page(f["url"]) if f.get("url") else None})
+        files += fs
+        features.append({"id": key, "name": name, "why": why, "files": [f["file"] for f in fs]})
+    listed = {CB.base(n).lower() for n in combo_list(oi, "LoraLoaderModelOnly", "lora_name") + combo_list(oi, "VAELoader", "vae_name")}
+    if any(f["present"] and CB.base(f["file"]).lower() not in listed for f in files):
+        _oi_refresh_bg()          # just downloaded: let the next job find it
+    missing = [f for f in files if not f["present"]]
+    return {"id": "extras", "name": "Helpers for your workflows", "family": "", "media": "", "fit": "ok", "fit_reason": "",
+            "files": files, "features": features, "missing": len(missing),
+            "downloadable": sum(1 for f in missing if f.get("url") and f.get("target_dir")),
+            "no_source": [f["file"] for f in missing if not f.get("url")], "missing_nodes": [],
+            "free_gb": INST.free_gb(next((f["target_dir"] for f in files if f.get("target_dir")), None) or COMFY_ROOT)}
+
+
 def install_plan(wid=None):
     """For each engine: fit for this PC, files present / missing (with official links), node packs, free space."""
     fp, idx = install_index()
@@ -6640,6 +6715,8 @@ def install_plan(wid=None):
             out.append(_enhancer_plan_item(idx, fp, oi))
         except Exception as e:
             log.info("install plan (enhancer): %s", e)
+    if wid == "extras":
+        out.append(_extras_plan_item(idx, fp, hw, oi))
     for it in out:          # sizes of what's still to download: one engine asked = wait; the full list = warm the cache
         try:
             fill_sizes(it.get("files"), wait=bool(wid))
@@ -7327,6 +7404,7 @@ class H(BaseHTTPRequestHandler):
                     it["picture_min"] = it["picture_max"] = len(sl.get("images") or [])
                 it["lora_family"] = lora_family_for(c)
                 it["camera_edit"] = CAMERA.edit_family(c)
+                it["ref_choice"] = ref_mode_matters(c)
                 it.update(fit_verdict(c, hw))
                 eff = SP.effective(c, hw)
                 if eff:
@@ -7370,6 +7448,7 @@ class H(BaseHTTPRequestHandler):
                 log.info("workflow board: %s", e)
                 board = None
             card["lora_family"] = lora_family_for(card)
+            card["ref_choice"] = ref_mode_matters(card)
             card["camera_edit"] = CAMERA.edit_family(card)
             card["consistency"] = CB.fits(card)
             if MD.fits(card) and MD.parts(_graph):
@@ -7499,14 +7578,14 @@ class H(BaseHTTPRequestHandler):
             return self.j(j) if j else self.j({"error": "unknown job"}, 404)
         if path == "/api/nodes/required":
             try:
-                have = set(object_info())
+                have = object_info()
             except Exception:
-                have = set()
-            packs = CN.required_status(HERE, NODES_DIR, have)
-            if have and any(x["installed"] and not x["loaded"] for x in packs):
+                have = {}
+            packs = CN.required_status(HERE, NODES_DIR, have, have)
+            if have and any((x["installed"] and not x["loaded"]) or (x["outdated"] and time.time() - _oi["t"] > 60) for x in packs):
                 try:                                  # on disk but not in the list: ask ComfyUI itself, not the cache
-                    have = set(object_info(force=True))
-                    packs = CN.required_status(HERE, NODES_DIR, have)
+                    have = object_info(force=True)
+                    packs = CN.required_status(HERE, NODES_DIR, have, have)
                 except Exception:
                     pass
             failed = comfy_import_failures() if have else {}
@@ -8161,10 +8240,10 @@ class H(BaseHTTPRequestHandler):
                 if not os.path.isdir(NODES_DIR):
                     raise ValueError("ComfyUI's custom_nodes folder wasn't found.")
                 try:
-                    have = set(object_info(force=True))
+                    have = object_info(force=True)
                 except Exception:
-                    have = set()
-                return self.j({"job": CN.start_required(HERE, DATA, NODES_DIR, comfy_py(), have)})
+                    have = {}
+                return self.j({"job": CN.start_required(HERE, DATA, NODES_DIR, comfy_py(), have, oi=have)})
             except ValueError as e:
                 return self.j({"error": str(e)}, 400)
         if path == "/api/nodes/github":
@@ -8365,13 +8444,18 @@ class H(BaseHTTPRequestHandler):
                 return self.j({"prompt": said, "read": slang + PLAIN.video_labels(alias_info["text"]) if enabled and plain else [], "video": True,
                                "appended": said if said.strip() != alias_info["text"].strip() else "", "intent": "video"})
             krea = card.get("edit_kind") == "krea_edit"
+            data = dict(data, edit_type=IDEO.edit_type(card, data))
+            if data["edit_type"] == "precise":
+                n = min(n, 1)
+            if card and card.get("media") == "image" and not ref_mode_matters(card):
+                ref_mode, mode = False, "edit" if mode == "ref" else mode
             if card and card.get("assist", True) is False and not (krea and plain):
                 return self.j({"prompt": alias_info["text"], "read": [], "appended": "", "intent": "none"})
             info = ASSIST.build_assist_prompt(
                 alias_info["text"], image_roles=roles, n_images=n,
                 ref_mode=ref_mode, enabled=enabled, camera=camera, mode=mode,
                 aspect=aspect, width=aw, height=ah, resolution=resolution,
-                appearances=appearances, style="krea_edit" if krea and n else "", plain=plain,
+                appearances=appearances, style="krea_edit" if krea and n else "", plain=plain, stay=data.get("edit_type") == "precise",
                 family=(PD.for_card(card).get("id") or "") if card else "minimax_h3_image",
             )
             info["read"] = slang + (info.get("read") or [])
@@ -8382,6 +8466,8 @@ class H(BaseHTTPRequestHandler):
                     cap = json.loads(smart["caption"])["instruction_caption"]
                     info["read"] = slang + [re.sub(r"^(?:The same [\w ]+? from image 1|Image 1), ", "", cap["high_level_instruction"]).rstrip(".")]
                     info["appended"] = "\n".join(c["desc"] for c in cap["content_change_instructions"] + cap["style_change_instructions"])
+            spot = SMART.new_place(alias_info["text"]) if n == 1 and mode == "edit" and plain else None
+            info["new_place"] = bool(spot and not spot["thing"])       # the page shows Krea 2 Edit's setting for it
             info["alias_text"] = alias_info["text"]
             info["alias_warnings"] = alias_info.get("warnings") or []
             return self.j(info)

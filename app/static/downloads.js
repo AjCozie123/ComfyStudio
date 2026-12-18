@@ -153,6 +153,8 @@
     } catch (e) { if (typeof showError === "function") showError(e.message); return false; }
   }
 
+  window.__startDownload = startFiles;
+
   /* ---------- Enhance: is the Fast model here? ---------- */
   let peInfo = null;
   async function enhancerInfo(force) {

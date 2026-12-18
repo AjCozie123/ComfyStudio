@@ -474,6 +474,9 @@ def read(text, n_images=0, mode="edit"):
         r["half_open"] |= bool(r["frame"])       # a new framing shows parts the photo did not: worn still, but not "exactly as it is"
     if r["wear"] and mode == "edit":
         r["people"] = True
+    drinks = [a for a in r["actions"] if a[0] == "drink"]
+    if len(drinks) > 1 and not r["plural"]:        # drinking said twice is still one cup
+        r["actions"] = [a for a in r["actions"] if a[0] != "drink" or a is drinks[0]]
     r["actions"] = r["actions"][:2]
     r["brought"] = bool(re.search(r"\b(?:from|in)\s+<picture [2-9]>\s+(?:is|are|must|should|needs|has|sit|stand|on|in|into|next)\b|\b(?:put|place|add|insert|bring)\b[^.]*<picture [2-9]>", masked, re.I))
     if mode == "edit" and any(a[7] in ("selfie", "mirror") for a in r["actions"]):
@@ -483,6 +486,14 @@ def read(text, n_images=0, mode="edit"):
     if r["removed"] and r["reveals"] and r["reveals"].lower() in " ".join(r["removed"]).lower():
         r["reveals"] = ""
     _labels(r)
+    return r
+
+
+def move_to(r, spot):
+    """The words put the subject somewhere new (spot: ideogram_smart.new_place): the place is replaced, not kept."""
+    old, r["place"] = r["place"], "%s %s" % (spot["prep"], spot["place"])
+    r["new_place"] = spot
+    r["labels"] = [x for x in r["labels"] if x != old and x != "new light or weather"] + ["new place: " + spot["place"]]
     return r
 
 
@@ -536,7 +547,7 @@ def _pose_line(r, edit):
     if base and (edit or base[0] in ("toes", "bend", "jump", "kneel1")):
         t = base[1]
         on = re.search(r"\b(?:sitting|sits?|seated|lying|lies|lay|kneeling|kneels?)\s+(?:(?:her|him|them)\s+)?(?:down\s+|cross[- ]?legged\s+)?(?:on|in)\s+((?:the|an?|her|his|their)\s+(?:[\w-]+\s+)?[\w-]+)(?=\s+(?:and|with|in|at|by|next|reading|looking|while|holding|facing|drinking|of|under|near)\b|[,.;!?]|\s*$)", r["clean"], re.I)
-        if on and not _PART.match(on.group(1)):
+        if on and not _PART.match(on.group(1)) and not (r["place"].lower().startswith("in ") and r["place"].lower().endswith(on.group(1).lower())):
             low = re.search(r"\b(?:floor|ground|sand|grass|carpet|rug|beach|snow|mat|blanket|bed)\b", on.group(1), re.I)
             if base[0] == "sit":
                 t = "{p} hips rest on " + on.group(1) + (", the legs relaxed in front" if low else ", knees bent and feet down") + ", at the right size for it"
@@ -604,6 +615,7 @@ def consequences(r, base="<Picture 1>", edit=True):
             out.append(who.f("both arms leave their old position, and {n} has exactly two arms and two hands."))
     elif (r["pose"] or r["facing"]) and not r["frame"]:
         out.append(who.f("the background shows where {p} head was before." if r["pose"] and r["pose"][0][0] in ("bend", "toes") else
+                         "{p} whole body moves into this position together." if r["place"] and not r["bg"] else
                          "{p} whole body moves into this position together, and the background shows where it was before."))
     if edit:
         garm = re.compile(r"\b(?:" + _GARMENT + "|" + _ADDED + r")\b", re.I)
@@ -631,7 +643,11 @@ def consequences(r, base="<Picture 1>", edit=True):
                     out.append(who.f("everything worn on {p} %s half stays on%s." % (other, "" if r["half_open"] else ", exactly as it is")))
             elif r["wear_kind"] == "clothes":
                 out.append(who.f("the new clothes replace the old ones there and follow {p} own body shape, which stays the same size."))
-        if r["place"] and not r["bg"]:
+        if r.get("new_place"):
+            o = r["new_place"]["thing"] or (who.o if r["people"] and not r["plural"] else "everyone")
+            out.append("The whole background of %s is replaced by %s, filling the frame around %s, lit by %s that falls on %s too." % (base, r["new_place"]["look"], o, r["new_place"]["light"], o))
+            out.append("Nothing of the old place is left.")
+        elif r["place"] and not r["bg"]:
             where = re.sub(r"^(?:in|at|on)\s+", "", r["place"], flags=re.I)
             if where != r["place"] and not re.match(r"(?:an?|the|her|his|their|some)\b", where, re.I):
                 where = "a " + where
@@ -668,7 +684,9 @@ def keeps(r, base="<Picture 1>"):
     if scene:
         s = _list(scene)
         out.append("%s stay%s the same." % (s[:1].upper() + s[1:], "s" if len(scene) == 1 else ""))
-    if not new_view and not r["people"]:
+    if r.get("new_place") and r["new_place"]["thing"]:
+        out[:0] = ["Keep %s exactly as in %s, with the same shape, colours and details." % (r["new_place"]["thing"], base)]
+    elif not new_view and not r["people"]:
         out.append("Nothing else changes.")
     return " ".join(out)
 
@@ -725,9 +743,18 @@ def edit_notes(r, base="<Picture 1>", keep=True):
 
 def short_note(r):
     """Krea 2 Edit follows one plain instruction best: the single most useful consequence, no keep list."""
-    if r["words"] > 45:
-        return ""
+    spot = r.get("new_place")
+    if r["words"] > 45:                         # a long request says the rest itself
+        return "The whole background of the photo is replaced by %s." % spot["place"] if spot else ""
+    if spot:                                    # the place first: it is the biggest change, and the one that got skipped
+        return ("The whole background of the photo is replaced by %s. " % spot["place"] + ("" if spot["thing"] else _short(r))).strip()
+    return _short(r)
+
+
+def _short(r):
     c = consequences(r, "the photo", True)
+    if r.get("new_place"):
+        c = [x for x in c if not x.startswith(("The whole background", "Nothing of the old"))]
     if not c or r["fresh"]:
         return ""
     if r["half"] and not r["plural"]:           # which half changes and that the other stays on: one sentence, kept even when the pose changes too

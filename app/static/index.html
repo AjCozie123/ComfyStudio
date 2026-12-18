@@ -36,7 +36,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/app.css?v=20261217c">
   <!-- the 0.2.63 look: colours, spacing, picture rows. Remove this one line to get the older look back -->
-  <link rel="stylesheet" href="/static/look.css?v=20261217i">
+  <link rel="stylesheet" href="/static/look.css?v=20261217j">
 </head>
 <body class="cs media-image mode-t2i view-create">
 
@@ -245,8 +245,13 @@
       </div>
     </div>
     <nav class="gd-jump" aria-label="News sections">
-      <a href="#nw-new">What's new</a><a href="#nw-workflows">New workflows</a><a href="#nw-soon">Coming soon</a><a href="#nw-updates">All updates</a>
+      <a href="#nw-get" id="nw-get-link" class="hidden">To download</a><a href="#nw-new">What's new</a><a href="#nw-workflows">New workflows</a><a href="#nw-soon">Coming soon</a><a href="#nw-updates">All updates</a>
     </nav>
+    <section class="gd-sec hidden" id="nw-get">
+      <h2>To download for what you already use</h2>
+      <p class="gd-lead">Recent updates improved workflows you already have. Each improvement needs the files below. Without them everything still works as before.</p>
+      <div id="news-get"></div>
+    </section>
     <section class="gd-sec" id="nw-new">
       <h2>What's new</h2>
       <p class="gd-lead">The latest additions. Each one says where to find it, how to try it, and what Auto and Manual do.</p>
@@ -363,8 +368,8 @@
           <p><b>Size.</b> The shape (square, tall, wide) and how detailed (MP = megapixels).</p>
           <p class="gd-use">For edits, pick <b>Match Picture 1 › Original</b> to keep your photo's size. Big sizes on small photos are handled for you (made at the photo's size, then enlarged).</p></article>
         <article class="gd-card"><span class="gd-pill"><small>Mode</small> Edit Picture 1</span>
-          <p><b>Mode</b> (Edit only). <b>Edit Picture 1</b> changes your photo. <b>Reference</b> makes a brand-new scene using your pictures as examples.</p>
-          <p class="gd-use">Edit = "change this photo". Reference = "same person, new place".</p></article>
+          <p><b>Mode</b> (Edit, for the engines that use it). <b>Edit Picture 1</b> changes your photo. <b>Reference</b> makes a brand-new scene using your pictures as examples.</p>
+          <p class="gd-use">You can also just say it: "she is sitting in a cafe" gives her a new place on any edit engine. Ideogram has its own <b>Edit type</b> here: Auto, Precise or Multi-reference.</p></article>
         <article class="gd-card"><span class="gd-pill"><small>Enhance</small> Off</span>
           <p><b>Enhance.</b> Rewrites your words into a fuller description first. <b>Fast</b> is quick, <b>Quality</b> is richer but slower.</p>
           <p class="gd-use">Good for short ideas. Keep <b>Off</b> when your exact words matter.</p></article>
@@ -819,7 +824,7 @@
   </div>
 
   <div id="kind-pop" class="pop hidden" role="dialog" aria-label="Edit mode" hidden>
-    <div class="pop-head"><h3>How to use your pictures</h3></div>
+    <div class="pop-head"><h3 id="kind-pop-title">How to use your pictures</h3></div>
     <div class="edit-kind-wrap" id="edit-kind-wrap">
       <div class="option-list" id="edit-kind" role="radiogroup" aria-label="Edit mode">
         <button type="button" class="option is-on" data-edit-kind="edit">
@@ -829,6 +834,21 @@
         <button type="button" class="option" data-edit-kind="ref">
           <strong>Reference</strong>
           <span>Makes a new scene. All pictures are references only. Tag one Background to use it as the setting.</span>
+        </button>
+      </div>
+      <!-- Ideogram in Automatic: ideogram.edit_type() reads the same three names -->
+      <div class="option-list hidden" id="edit-type" role="radiogroup" aria-label="Edit type">
+        <button type="button" class="option is-on" data-edit-type="">
+          <strong>Auto</strong>
+          <span>Works it out from your words: a small change, a whole new place, or several pictures in one.</span>
+        </button>
+        <button type="button" class="option" data-edit-type="precise">
+          <strong>Precise image edit</strong>
+          <span>Changes what you ask for in Picture 1 and leaves the rest alone.</span>
+        </button>
+        <button type="button" class="option" data-edit-type="multi">
+          <strong>Multi-reference edit</strong>
+          <span>Puts 2 to 4 pictures together in one new picture.</span>
         </button>
       </div>
     </div>
@@ -1502,14 +1522,14 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/lora_match.js?v=20261122w"></script>
-  <script src="/static/app.js?v=20261217i"></script>
+  <script src="/static/app.js?v=20261217m"></script>
   <script src="/static/scenes.js?v=20261216n"></script>
   <script src="/static/redo.js?v=20261217c"></script>
   <script src="/static/board.js?v=20261216zz"></script>
   <script src="/static/tour.js?v=20261217c"></script>
   <script src="/static/swap.js?v=20261124c"></script>
-  <script src="/static/ux_hints.js?v=20261217c"></script>
-  <script src="/static/news.js?v=20261217h"></script>
-  <script src="/static/downloads.js?v=20261124c"></script>
+  <script src="/static/ux_hints.js?v=20261217m"></script>
+  <script src="/static/news.js?v=20261217k"></script>
+  <script src="/static/downloads.js?v=20261217j"></script>
 </body>
 </html>

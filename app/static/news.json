@@ -25,6 +25,41 @@
   ],
   "items": [
     {
+     "id": "new-place-v1",
+     "version": "0.2.71",
+     "date": "2026-12-17",
+     "kind": "feature",
+     "title": "Say a new place and the background follows",
+     "summary": "\"She is sitting in a busy cafe drinking a coffee\" now gives her the cafe, not only the pose, on every engine that edits from your words. The Edit or Reference button only shows where it does something, and Ideogram has its own Edit type.",
+     "where": "Edit, in Auto.",
+     "how": [
+      "Add a photo and say where the person is now.",
+      "Write \"a kitchen\" for a new one. \"The kitchen\" means the one in your photo.",
+      "For Ideogram, leave Edit type on Auto, or pick Precise or Multi-reference yourself."
+     ],
+     "auto": "Worked out from your words.",
+     "manual": "Manual sends exactly what you type.",
+     "try": "edit",
+     "try_label": "Try it"
+    },
+    {
+     "id": "to-download-v1",
+     "version": "0.2.71",
+     "date": "2026-12-17",
+     "kind": "feature",
+     "title": "See what to download for what you already use",
+     "summary": "When an update improves a workflow you already have, News lists the files it needs, with sizes, links and a Download button. An older ComfyUI add-on is now offered as an update too.",
+     "where": "News, at the top, and a card on Create.",
+     "how": [
+      "Press Download next to a file, or Download all.",
+      "For add-ons, press Install on the Workflows page."
+     ],
+     "auto": "",
+     "manual": "",
+     "try": "get",
+     "try_label": "See what to get"
+    },
+    {
       "id": "smart-edit-v1",
       "version": "0.2.70",
       "date": "2026-12-17",

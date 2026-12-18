@@ -1,11 +1,15 @@
 {
- "note": "ComfyUI node packs the built-in engines need. Each is pinned to the commit Comfy Studio was tested with. A pack counts as installed when ComfyUI already has its 'probe' node (under any folder name) or its folder exists. 'bundled' packs ship inside Comfy Studio (nodes/) and are copied into custom_nodes.",
+ "note": "ComfyUI node packs the built-in engines need. Each is pinned to the commit Comfy Studio was tested with. A pack counts as installed when ComfyUI already has its 'probe' node (under any folder name) or its folder exists. 'bundled' packs ship inside Comfy Studio (nodes/) and are copied into custom_nodes. 'needs' = an input this version's probe node must have: an older copy without it is offered as an update.",
  "packs": [
   {
    "folder": "MiniMax-H3-AIO",
    "bundled": "nodes/MiniMax-H3-AIO",
    "probe": "MiniMaxH3AIO",
-   "for": "MiniMax H3 video and image edit"
+   "for": "MiniMax H3 video and image edit",
+   "needs": {
+    "node": "MiniMaxH3AIOSpeed",
+    "input": "later_clips_lora"
+   }
   },
   {
    "folder": "ComfyUI-Fantastic-MiniMaxH3-PromptBuilder",
@@ -98,6 +102,20 @@
    "bundled": "nodes/ComfyUI-IdeogramEditBuilder",
    "probe": "IdeogramSmartEditPrecise",
    "for": "Ideogram 4.6 (Smart Edit: understands short edit requests)"
+  },
+  {
+   "folder": "SesquiLSR",
+   "repo": "LoganBooker/SesquiLSR",
+   "commit": "ea7626acf1aa6f849fbd8d8621493d02c00c49a3",
+   "probe": "SesquiLatentUpscale",
+   "for": "Krea 2 (More detail)"
+  },
+  {
+   "folder": "ComfyUI-AusBoss",
+   "repo": "ausboss/ComfyUI-AusBoss",
+   "commit": "9986ded1096db8dae04ccb9bc7e3e2ac382472cd",
+   "probe": "AUSBOSS_NODES_StitchInpaint",
+   "for": "MiniMax H3 Image (extending a picture with Consistency boost)"
   }
  ]
 }

@@ -181,7 +181,9 @@ def negative(neg, user_prompt, mode):
 _STYLE = re.compile(
     r"\b(anime|cartoon|manga|comic|illustration|illustrated|painting|painted|watercolou?r|oil paint\w*|sketch\w*|"
     r"drawing|pixel art|3d render|render(?:ed)? in|claymation|lego|ghibli|pixar|black and white|b&w|monochrome|sepia|"
-    r"in the style of|style of|restyle\w*|styli[sz]\w*|polaroid|film look|vhs|cyberpunk style|line art)\b", re.I)
+    r"in the style of|style of|restyle\w*|styli[sz]\w*|polaroid|film look|vhs|cyberpunk style|line art|"
+    r"iphone|cell ?phone|phone photo|amateur|homemade|analog(?:ue)? video|home video|camcorder|"
+    r"night vision|security cam(?:era)?|hyperreal(?:istic)?|photoreal(?:istic)?|stop motion)\b", re.I)
 _LIGHT = re.compile(
     r"\b(relight\w*|lighting|lights?|lit|sunset|sunrise|golden hour|night\w*|dusk|dawn|neon|shadows?|darker|brighter|"
     r"darken\w*|brighten\w*|exposure|flash|backlit|backlight\w*|candle\w*|moonlight|daylight|overcast|"

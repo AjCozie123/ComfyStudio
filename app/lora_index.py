@@ -195,6 +195,15 @@ ADULT_CONCEPTS = [
     ["rimming", "rimjob", "rim job", "anilingus"],
     ["upskirt", "up skirt"],
     ["downblouse", "down blouse"],
+    ["on all fours", "all fours", "hands and knees", "quadruped"],
+    ["from behind", "rear entry", "rear view"],
+    ["pov", "point of view", "first person view"],
+    ["spread", "spreading", "spread pussy", "legs apart", "legs open", "open legs"],
+    ["visible", "in view", "fully visible", "on show", "exposed"],
+    ["mooning", "flashing", "bare ass", "ass out", "bare bottom"],
+    ["side profile", "profile view", "seen from the side"],
+    ["squatting", "squat", "crouching"],
+    ["nipples visible", "breasts visible", "pussy visible", "genitals visible"],
 ]
 # size words: a LoRA made to enlarge a body part is only picked when the prompt asks for it
 ADULT_SIZES = {

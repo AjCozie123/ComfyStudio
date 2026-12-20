@@ -66,18 +66,36 @@ PHRASES = [
     # acts
     (r"\bblow job\b", "blowjob"), (r"\b(?:blowie|blowy)\b", "blowjob"), (r"\b(gives?|gave|give|giving) (him|her) head\b", r"\1 \2 a blowjob"),
     (r"\b(go|goes|went|going) down on\b", lambda m: {"go": "perform oral sex on", "goes": "performs oral sex on", "went": "performed oral sex on", "going": "performing oral sex on"}[m.group(1).lower()]),
-    (r"\bdeepthroat\b", "deep throat"), (r"\b(?:an? )?cum facial\b", "cum on her face"), (r"(?-i:\bhj\b)", "handjob"),
+    (r"\bdeep ?throat\b|\bdeap ?throat\b", "deep throat"), (r"\b(?:an? )?cum facial\b", "cum on her face"), (r"(?-i:\bhj\b)", "handjob"),
     (r"\bwanks\b", "masturbates"), (r"\bwanked\b", "masturbated"), (r"\bwanking\b", "masturbating"),
     (r"\bsodomy\b", "anal sex"), (r"\b(eats?|ate|eating) (her|him) out\b", lambda m: {"eat": "perform", "eats": "performs", "ate": "performed", "eating": "performing"}[m.group(1).lower()] + " oral sex on " + m.group(2)),
     (r"\blick(?:s|\u2019s|'s)? (?:her|him) out\b", "cunnilingus"), (r"\bsixty nine\b", "69"), (r"\b(gave|give|gives|giving) (her|him) a handy\b", r"\1 \2 a handjob"),
+    (r"(?-i:\bbj\b)", "blowjob"),
+    (r"\bin cowgirl\b(?!\s+(?:boots?|hat|outfit|costume|jeans|clothes|look))|\bin cowgirl position\b", "in the cowgirl position"),
+    (r"\bin (?:the )?reverse cowgirl(?: position)?\b", "in the reverse cowgirl position"),
+    (r"(?<![iI]n )(?<![tT]he )\breverse cowgirl\b(?!\s*(?:position))", "in the reverse cowgirl position"),
+    (r"\btit ?ty? ?(?:wank|job|fuck)\b|\btity fuck\b", "titfuck"),
+    (r"\bfoot ?job\b", "footjob"),
+    (r"\b(?:strokes?|stroking|wanks?|wanking) (?:him|his cock|his dick|his penis)\b", "strokes his penis"),
+    (r"\b(?:jerks?|jerking) (?:him|his cock|his dick) off\b|\bjerks? off\b|\bjerking off\b", "masturbating"),
+    (r"\b(?:plays?|playing) with (?:herself|himself)\b|\b(?:fingers?|fingering) (?:herself|himself)\b", "masturbating"),
+    (r"(?-i:\bcum ?shot\b)", "cumshot"),
+    (r"\bcream ?pie\b", "creampie"),
     # positions
+    (r"\bin doggy[- ]?style\b|\bin doggystyle\b|\bdoggie[- ]style\b", "in the doggy position"),
     (r"\bdoggy style\b", "doggy-style"), (r"\bdoggystyle\b", "doggy-style"), (r"\bdoggy position\b", "doggy-style position"),
     (r"\bin doggy\b", "in the doggy position"), (r"\bdog style\b", "doggy style"), (r"\bin mish\b", "in the missionary position"),
     (r"\bmish position\b", "missionary position"), (r"\bt[ -]square\b", "T-square"), (r"\blegs up\b", "legs raised"),
     (r"\blegs spread\b", "legs spread apart"), (r"\bankles behind ears\b", "ankles behind the ears"),
+    (r"\bon (?:all|both) (?:4s|fours)\b|\b(?:on|onto) (?:her|his|their) (?:hands|hands and knees)\b", "on all fours"),
+    (r"\b(spred|shreed|spead)(?:s|ing|ed)?\b(?= (?:her|his|their) (?:ass|arse|butt|bum) che)", "spreading"),
+    (r"\b(?:cheaks|cheecks)\b", "cheeks"),
+    (r"\bmoon(?:s|ing)?\b(?!\s*light)", "mooning"),
+    (r"\bcell ?(?:fone|phone)\b", "phone"),
+    (r"\b(?:vhs tape|video home system)\b", "vhs"),
     (r"\blotus flower\b", "lotus position"), (r"\bspoons position\b", "spooning position"),
     # styles
-    (r"(?-i:\bgonzo\b)", "gonzo-style"), (r"\bsoft core\b(?= (?:porn|video|clip|scene|film)\b)", "softcore"),
+    (r"(?-i:\bgonzo\b)", "gonzo-style"), (r"\bsoft core\b(?= (?:porn|video|clip|scene|film)\b)", "softcore"), (r"\bclay ?mation\b", "claymation"),
     (r"\bhard core\b(?= (?:porn|sex|video|clip|scene|film)\b)", "hardcore"),     (r"\b(an? )?quickie\b(?= (?:in|on|with|at)\b|[.,!?]|$)", r"\1quick sex"),
     # clothing
     (r"\bundies\b", "underwear"), (r"\bg ?-?string\b", "g-string"), (r"\bbaby ?doll\b(?! toy\b)", "babydoll"), (r"\bnightie\b", "nightdress"),
@@ -159,7 +177,7 @@ for _to, _ws in (
     ("jewellery", "bling jewelery jewlery"), ("swimming trunks", "budgies"), ("hairstyle", "barnet hairdo"), ("tattoos", "tats"), ("tattoo", "tat tatoo tattoe tatto"), ("moustache", "tash mustache"), ("puppy", "pupper pup"), ("dog", "doggo doggy doggie pooch"), ("dogs", "doggos doggies"), ("cat", "kitty moggy"), ("rabbit", "bunny"), ("football", "footy footie"), ("breakfast", "brekkie brekky"),
     # looks
     ("elegant", "posh classy swanky"), ("luxurious", "bougie boujee boujie"), ("dirty", "manky minging grotty mucky"), ("beautiful", "beutiful beautifull butiful beautful gorge gorgeos"), ("attractive", "peng leng"), ("astonished", "gobsmacked"), ("delighted", "chuffed"), ("exhausted", "knackered"), ("very muscular", "hench"), ("cosy", "comfy snug cozy"),     ("cold", "nippy baltic"), ("penniless", "skint"), ("raining", "chucking-it-down pissing-it-down"),
-    ("slightly", "kinda sorta"), ("a lot of", "lotsa lotta"), ("stunning", "jawdropping"), ("smiling", "cheesing smilling smileing smilin"), ("running away", "legging-it"), ("eating", "munching scoffing nomming eatin"), ("drinking", "sippin swigging necking downing drinkin drinkng"), ("sleeping", "kipping snoozing napping"), ("shouting", "hollering"), ("crying", "bawling blubbing"), ("smoking", "vapin-smoke"), ("dancing", "boogieing raving skanking danceing"),
+    ("slightly", "kinda sorta"), ("a lot of", "lotsa lotta"), ("stunning", "jawdropping"), ("smiling", "cheesing smilling smileing smilin"), ("running away", "legging-it"), ("eating", "munching scoffing nomming eatin"), ("drinking", "sippin swigging necking downing drinkin drinkng"), ("sleeping", "kipping snoozing napping"), ("shouting", "hollering"), ("crying", "bawling blubbing"), ("smoking", "vapin-smoke"), ("dancing", "boogieing raving skanking danceing"),     ("spreading", "spreding speading"), ("cheeks", "cheaks"), ("squatting", "squating squattng"), ("iphone", "ipone ifone"), ("claymation", "claymaton"), ("hyperrealistic", "hyperrealistic"),
     # the typos that turn up most in prompts
     ("leaning", "leening leanin"), ("leather", "lether leathr"), ("front", "frunt fornt"), ("horse", "hourse hores"), ("skateboard", "skatebord skatboard"), ("sitting", "sitin"), ("kneeling", "neeling kneelin"), ("umbrella", "unbrella"), ("cold", "cowld"),
     ("wearing", "waring wering wairing waering wearin wareing"), ("holding", "holdin hloding holing holdng"), ("sitting", "sittin siting sittign stting"), ("standing", "standin stading standng"), ("walking", "walkin wakling"), ("facing", "faceing facin"), ("camera", "camra camara cammera cemera camer"), ("orange", "orang oragne ornage"), ("purple", "purpel purpal"), ("yellow", "yello yelow yellw"), ("white", "wite whte whit"), ("black", "blak blck balck"),
@@ -265,7 +283,7 @@ def _guess(w):
 
 _SPOKEN = re.compile(r"\b(?:say(?:s|ing)?|said|shout(?:s|ing)?|whisper(?:s|ing)?|yell(?:s|ing)?|scream(?:s|ing)?|ask(?:s|ing)?|repl(?:ies|ying)|read(?:s|ing)|sings?|singing|with the (?:words?|text)|written)\b[:,]?\s+"
                      r"(?!to\b|that\b|something|nothing|about|her\b|his\b|it\b|the\b|an\b)[^.!?\n,]+?(?=\s+(?:and (?:then|she|he|they|waves|walks|smiles|laughs)|while|as|then|before|to (?:her|him|them|the|a))\b|\s*(?:,?\s*(?:with|wiv|wif|and|plus|n)\s+(?:[\w-]+\s+){0,4}?(?:music|soundtrack)\b|(?:with|wiv|wif|in) (?:an?|his|her|their|the)\b)|[.!?\n,]|\s*$)", re.I)
-_KEEP = re.compile(r"[\"“][^\"“”]{1,300}[\"”]|<[^<>]{1,40}>|\b\w*\d\w*\b(?<!\b[248])|@\w+|https?://\S+", re.S)
+_KEEP = re.compile(r"[\"“][^\"“”]{1,300}[\"”]|<[^<>]{1,40}>|\b\w*\d\w*\b(?<!\b[248])(?<!\b4s)|@\w+|https?://\S+", re.S)
 _COP_ACT = r"arresting|carrying|chasing|crouching|cycling|directing|drinking|eating|gesturing|holding|kneeling|laughing|leaning|looking|nodding|patrolling|pointing|questioning|radioing|riding|running|searching|signalling|sitting|smiling|standing|talking|walking|watching|waving|shouting"
 _COPPER = re.compile(r"\bcopper\b", re.I)
 _GUARD = re.compile(r"\b(?:tech|technical|computer|laptop|phone|camera|kit|build|job|project|engine|car|machine|product|printer|pc) specs\b|\bspecs (?=(?:for|of|sheets?|lists?)\b)|\bclobber (?=(?:him|her|them|me|us|it|the|a|an)\b)|(?<=\bin profile )pics?\b", re.I)

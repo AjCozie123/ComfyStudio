@@ -111,7 +111,9 @@ _W = {
     "STYLE": r"\b(?:anime|ghibli|cartoon\w*|pixar|3d render|oil painting|watercolou?r|pencil sketch|sketch|line art|comic|manga|"
              r"pixel art|low poly|claymation|lego|vaporwave|ukiyo-e|van gogh|pop art|in the style of|art style|stylis\w*|"
              r"styliz\w*|toonify|8-bit|(?:make|turn|convert|render) (?:it|this|her|him) (?:into |as )?(?:a |an )?(?:painting|illustration|drawing)|"
-             r"photorealistic|make it (?:real|realistic))\b",
+              r"photoreal(?:istic)?|make it (?:real|realistic)|iphone|cell ?phone|phone photo|amateur|homemade|vhs|"
+              r"analog(?:ue)? video|home video|camcorder|webcam|cctv|security cam(?:era)?|night vision|"
+              r"hyperreal(?:istic)?|cgi|stop motion)\b",
     "RESTORE": r"\b(?:restor\w*|repair\w*|scratches|creases|denois\w*|remove (?:the )?(?:noise|grain|blur)|sharpen\w*|unblur\w*|"
                r"deblur\w*|enhance|upscal\w*|\bhd\b|4k|higher resolution|clearer|jpeg artifacts|fix (?:the |her |his )?(?:hands|face|old photo)|"
                r"de-?pixel\w*)\b",

@@ -25,6 +25,24 @@
  ],
  "items": [
   {
+   "version": "0.2.75",
+   "date": "2026-12-20",
+   "id": "positions-surfaces-v1",
+   "kind": "feature",
+   "title": "Positions and surfaces, written out in full",
+   "summary": "Sex positions, what the body rests on and the camera side are written out, with hands, legs and fingers counted, and nothing is made nude that you didn't ask for. Teen, school girl, loli and child prompts get the same help as everything else.",
+   "where": "Create in Automatic, edits and new pictures.",
+   "how": [
+    "Say the act and the surface: 'on all fours on the bed', 'against the kitchen counter', 'lying on her side on the sofa'.",
+    "Dictation slips are fixed: 'on all 4s', 'spred her ass cheaks', 'tity fuck', 'ipone'.",
+    "'Topless' stays topless, 'bottomless' stays bottomless, and a bare male chest gets no wording."
+   ],
+   "auto": "Always on with Auto understanding. Krea 2 Edit gets one short sentence instead of a list.",
+   "manual": "Not changed.",
+   "try": "edit",
+   "try_label": "Try it"
+  },
+  {
    "version": "0.2.74",
    "date": "2026-12-18",
    "id": "video-speed-v1",

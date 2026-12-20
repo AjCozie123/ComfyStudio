@@ -99,7 +99,7 @@ _VENUES = (r"hotel (?:room|lobby|bar)|car park|parking (?:lot|garage)|(?:train|b
            r"ballroom|boxing ring|racetrack|runway|greenhouse|orchard|laundrette|laundromat|salon|lift|elevator|canal|fairground|theme park|theatre|theater")
 _CITIES = SCENERY.COUNTRIES + r"|tokyo|paris|london|new york|venice|rome|dubai|las vegas|los angeles|miami|barcelona|amsterdam|berlin|hong kong|times square|manchester"
 _PLACE = r"(?:%s|%s|%s)" % (SCENERY.WORDS, _VENUES, PLAIN._PLACES)
-_NOT_PLACE = (r"(?!\s+(?:(?:from|in|of)\s+(?:image|picture|photo)\b|(?:seat|chair|bench|lamp|table|counter|stool|bag|window|towel|sign|poster|scene from|style|themed?|%s|%s)\b))"
+_NOT_PLACE = (r"(?!\s+(?:(?:from|in|of)\s+(?:image|picture|photo)\b|(?:(?:[\w-]+\s+){0,2})(?:seat|chair|bench|lamp|table|counter|stool|bag|window|towel|sign|poster|scene from|style|themed?|%s|%s)\b))"
               % (PLAIN._GARMENT, PLAIN._ADDED))
 _WHEN = (r"(?:\s+(?:at|in|on|during|by)\s+(?:an?\s+|the\s+)?(?:\w+\s+)?(?:sunset|sunrise|dawn|dusk|golden hour|night(?: ?time)?(?! out)|midnight|evening(?: ?time)?|morning|afternoon|noon|"
          r"day ?time|winter|summer|autumn|spring|rain|snow|fog|moonlight|candle ?light))")

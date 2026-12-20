@@ -246,7 +246,7 @@ def held_as_one(text):
 
 def find_actions(part, whole, mode):
     """[(key, arms, still note, moving note, label, span end)] for one clause; the 'hold' rule only when nothing better fits."""
-    out, who = [], Who(part if _ANY_PERSON.search(part) else whole)
+    out, who = [], Who(whole)
     if _ANIMAL.search(part) and not _ANY_PERSON.search(part.split(_ANIMAL.search(part).group(0))[0]):
         return out                       # "a cat drinking milk" has no hands
     for key, rx, arms, still, moving, label in ACTIONS:
@@ -302,6 +302,10 @@ _HAND_TEXT = {"knee": "each hand rests on the knee on its own side", "thigh": "b
               "head": "both hands are clasped behind {p} head, elbows out", "neck": "both hands are clasped behind {p} neck, elbows out",
               "back": "both arms go behind {p} back, hands out of sight", "pocket": "the hands are inside {p} pockets", "side": "the arms hang relaxed at {p} sides"}
 POSES = [
+    ("cheeks", r"\bspreading (?:her|his|their) (?:ass|arse) cheeks\b|\b(?:ass|arse|butt) cheeks? (?:are |is )?spread\b", "{n} reaches back with both hands and spreads {p} ass cheeks, the fingers holding the cheeks apart, so what is between them is in view", "spreading her cheeks"),
+    ("moon", r"\bmooning\b|\b(?:bare|bare-)ass\b(?= (?:to|at|facing))|\b(?:bottom|bum|ass) (?:is |are )?(?:bare|out|in view|to the camera)\b", "{n} faces away from the camera and bends forward at the hips, pulling {p} clothing aside, so the bare bottom is in clear view", "mooning"),
+    ("allfours", r"\bon all fours\b|\bhands and knees\b|(?<=knees )hands\b", "{n} is on all fours with both knees and both palms down on the surface, back dipped and {p} head up, {n} still has exactly two arms and two legs, with five fingers on each hand", "on all fours"),
+    ("side", r"\b(?:lying|lies|lays?|laying) on (?:her|his|their) side\b", "{n} lies on {p} side with the hips stacked, the top leg bent forward over the lower one and one arm under {p} head", "lying on her side"),
     ("toes", r"\btouch(?:es|ing)? (?:her|his|their) toes\b", "{n} bends right down from the hips with nearly straight legs, {p} head hanging low near the knees and the fingertips on the toes", "bending down to touch {p} toes"),
     ("kneel1", r"\b(?:kneel(?:s|ing)?|down|get(?:s|ting)?)\s+(?:down\s+)?on (?:one|(?:her|his|their) (?:left|right)) knee\b", "one knee is on the ground and the other is bent in front with that foot flat, {p} back upright", "kneeling on one knee"),
     ("kneel", r"\bkneel(?:s|ing)?\b", "both knees are on the ground with the shins folded back, {p} back upright", "kneeling"),
@@ -318,6 +322,7 @@ POSES = [
     ("stand", r"\bstand(?:s|ing)?\b(?! (?:out|next to it|lamp))", "{n} stands upright with {p} weight on both feet", "standing"),
 ]
 POSES = [(k, re.compile(rx, re.I), t, l) for k, rx, t, l in POSES]
+_POSE_NEW = ("cheeks", "moon", "allfours", "side")   # the specific new poses: one broader pose can ride along with them
 _HAND_POSE = [
     ("crossed", re.compile(r"\b(?:arms)\s+(?:are\s+)?(?:crossed|folded)\b|\b(?:crossed|folded) arms\b|\b(?:cross|fold)(?:es|ing)? (?:her|his|their) arms\b", re.I), "the arms are folded across {p} chest", "arms folded"),
     ("raised", re.compile(r"\b(?:arms|hands)\s+(?:are\s+)?(?:raised|up|in the air|above (?:her|his|their) head)\b|\brais(?:es|ing) (?:both )?(?:her |his |their )?(?:arms|hands)\b", re.I), "both arms are stretched up above {p} head", "arms raised"),
@@ -333,6 +338,114 @@ FACING = [
      "{p} face and body point straight at the camera, both eyes visible", "facing the camera"),
 ]
 
+# ------------------------------------------------------------------ acts: sex positions get geometry
+_ACT_P = re.compile(r"\b(?:she|he|they|them|her|him|his|the (?:wo)?man|the (?:girl|boy|guy|lady|person))\b", re.I)
+ACT_LONG = 140     # acts / bare / surface keep their notes up to here, past the LONG cut
+ACTS = [
+    ("blowjob", r"\b(?:blowjobs?|fellatio|deep ?throat)\b|\b(?:gives?|giving|gave) (?:him|her) (?:a )?(?:blowjob|head)\b|\bsucks? (?:his|him) (?:cock|dick|penis)\b|\bsucking (?:his|her) (?:cock|dick|penis)\b",
+     "{A} kneels in front of {Bo} at hip height, {ap} head at {bp} waist; {bp} penis is in {ap} mouth with {ap} hand around its base; {bp} hands rest on {ap} head; both have exactly two arms and two legs", "giving a blowjob", True, True, "seen from the side, both bodies in profile to the camera", "she"),
+    ("handjob", r"\bhandjobs?\b|\b(?:strokes?|stroking|jerks?|jerking|wanks?|wanking) (?:his|him) (?:cock|dick|penis|off)\b",
+     "{A} has one hand around {bp} penis, the fingers closed and moving along it, and {ap} other hand on {bp} thigh; both have exactly two arms and two hands", "giving a handjob", True, True, "seen from the side, both bodies in profile to the camera", "she"),
+    ("titfuck", r"\btit ?(?:fuck|wank|job)\b|\bbetween (?:her|his) (?:breasts|tits|boobs)\b",
+     "{B} lies back with {ao} over {bo}, {bp} penis between {ap} breasts, {ap} hands pressing them together around it and {ap} nipples against it; both have exactly two arms and two legs", "titfuck", True, True, "seen from the side, both bodies in profile to the camera", "she"),
+    ("cunnilingus", r"\bcunnilingus\b|\boral sex on (?:her|him)\b|\b(?:eats?|ate|eating) (?:her|him) out\b|\b(?:goes?|going|went) down on (?:him|her)\b",
+     "{B} lies on {bp} back with {bp} legs open, {A} between them with {ap} face at {bp} hips and {ap} tongue on {bp} pussy; {ap} hands hold {bp} thighs and {bp} hands rest on {ap} head; both have exactly two arms and two legs", "oral sex", True, True, "seen from the side, both bodies in profile to the camera", "she"),
+    ("anal", r"\banal sex\b|\b(?:fucks?|takes?|taking|fucking) (?:her|him|it) in (?:the|her|his) (?:ass|bum|anus)\b",
+     "{B} is on all fours with {bp} knees apart and {bp} back dipped, {a} behind {bo} with {ap} hips against {bp} hips, {ap} penis in {bp} anus and {ap} hands on {bp} waist; both have exactly two arms and two legs", "anal", True, False, "seen from behind, her back to the camera", "he"),
+    ("doggy", r"\bdoggy[- ]?(?:style|position)\b|\bin the doggy position\b|\b(?:fucks?|takes?|fucking|taking) (?:her|him) from behind\b|\bon all fours\b",
+     "{B} is on all fours with {bp} knees apart and {bp} palms flat on the bed, {a} behind {bo} with {ap} hands on {bp} waist; both have exactly two arms and two legs", "from behind", True, False, "seen from behind, her back to the camera", "he"),
+    ("missionary", r"\bmissionary\b|\b(?:fucks?|takes?|fucking) (?:her|him) on (?:her|his) back\b|\bon (?:her|his) back\b[^.]{0,20}\blegs (?:up|raised|spread)\b",
+     "{A} lies on {ap} back with {ap} knees open and raised around {Bo}, {b} above and between {ap} thighs with {bp} weight on {bp} forearms beside {ap} shoulders; both have exactly two arms and two legs", "on her back", True, False, "seen from the side", "she"),
+    ("reverse", r"\breverse cowgirl\b",
+     "{A} is on top with {ap} back to {Bo}, straddling {bp} hips, {ap} hands on {bp} thighs; both have exactly two arms and two legs", "reverse cowgirl", True, False, "seen from the side", "she"),
+    ("cowgirl", r"(?<!a )(?<!as )\bcowgirl\b(?!\s+(?:boots?|hat|outfits?|costumes?))|\b(?:rides?|riding) (?:him|her)\b(?!\s+(?:a |the |her |his )?(?:bike|bicycle|horse|motorbike|moped|scooter|car))|\bon top of (?:him|her)\b",
+     "{A} is on top of {Bo}, straddling {bp} hips with a knee either side and {ap} hands on {bp} chest; {bp} hands hold {ap} hips; both have exactly two arms and two legs", "riding", True, False, "seen from the side", "she"),
+    ("spooning", r"\bspooning\b|\bspoons position\b",
+     "Both lie on their sides, {b} in front with {bp} back against {ao} and {bp} knees drawn up, {ap} lower arm under {bp} head and {ap} upper hand on {bp} hip; both have exactly two arms and two legs", "spooning", True, False, "seen from the side", "she"),
+    ("standing", r"\b(?:fucks?|takes?|fucking|taking) (?:her|him) against (?:the )?(?:wall|door)\b",
+     "{bp} back is against it, {bp} legs around {ap} waist, {a} close against {bo} with {ap} hands under {bp} hips; both have exactly two arms and two legs", "standing up", True, False, "seen from the side", "he"),
+    ("69", r"\b69\b|\bsixty nine\b",
+     "They lie head to tail, {a} on {ap} back with {ap} head between {bp} thighs and {b} above on hands and knees with {bp} mouth on {ap} pussy; both have exactly two arms and two legs", "69", True, False, "seen from the side", "she"),
+    ("toy", r"\b(?:dildo|vibrator|wand|butt ?plug)s?\b",
+     "{A} holds it in one hand between {ap} thighs with its tip at {ap} pussy, the other hand on {ap} thigh; {a} still has exactly two arms and two hands", "using a toy", False, True, "seen from the side or slightly above", "she"),
+    ("solo", r"\bmasturbat\w*|\b(?:plays?|playing) with (?:herself|himself)\b|\b(?:fingers?|fingering) (?:herself|himself)\b",
+     "{A} has {ap} legs apart with one hand between {ap} thighs, the fingers working on {ap} pussy, the other hand on {ap} thigh; {ap} head tips back", "masturbating", False, True, "seen from the side or slightly above", "she"),
+]
+ACTS = [(k, re.compile(rx, re.I), t, lab, two, pok, ang, dflt) for k, rx, t, lab, two, pok, ang, dflt in ACTS]
+_ACT_ANY = re.compile("|".join("(?:%s)" % rx.pattern for k, rx, *_rest in ACTS), re.I)
+
+
+def has_act(text):
+    return bool(_ACT_ANY.search(text or ""))
+
+
+_ANGLES = [
+    (re.compile(r"\bfrom behind\b|\brear view\b", re.I), "seen from behind"),
+    (re.compile(r"\bfrom the side\b|\bside (?:view|profile|on)\b", re.I), "seen from the side, both bodies in profile to the camera"),
+    (re.compile(r"\bfrom (?:above|overhead)\b|\btop[- ]down\b|\bpov\b[^.]{0,12}\b(?:above|down)\b", re.I), "seen from above, looking down on them"),
+    (re.compile(r"\bfrom below\b|\blow[- ]angle\b", re.I), "seen from below, looking up at them"),
+    (re.compile(r"\bover (?:the|his|her) shoulder\b", re.I), "an over-the-shoulder view from behind"),
+    (re.compile(r"\bfrom the front\b|\bfront view\b", re.I), "seen from the front"),
+]
+
+
+def _act_who(c, m):
+    """Actor = the first person word before the match (the clause's subject); else the first after it. The other
+    person is whoever comes next after the match."""
+    before = list(_ACT_P.finditer(c[:m.start()]))
+    a = Who(before[0].group(0)) if before else None
+    after = list(_ACT_P.finditer(c[m.end():]))
+    if a is None and after:
+        a, after = Who(after[0].group(0)), after[1:]
+    b = Who(after[0].group(0)) if after else None
+    return a, b
+
+
+def _opp(a):
+    return Who("he" if a.s in ("she", "her") else "she")
+
+
+def find_acts(c, whole, mode="edit"):
+    """[(key, sentence, label)] for the acts in one clause: the position, the contact, the hands, the spare limbs."""
+    out = []
+    people = len(_ACT_P.findall(c)) or len(_ANY_PERSON.findall(whole or ""))
+    for key, rx, tpl, lab, two, pok, angle3, default in ACTS:
+        if key == "cowgirl" and any(o[0] == "reverse" for o in out):     # reverse cowgirl says it all already
+            continue
+        m = rx.search(c)
+        if not m:
+            continue
+        if people < 1 and not _ANY_PERSON.search(whole or ""):
+            continue
+        if key in ("doggy", "anal", "standing"):   # receiver-identified acts: the named person is B
+            pron = re.search(r"\b(?:her|him|them)\b", m.group(0), re.I)
+            ppl = list(_ACT_P.finditer(c))
+            if pron:
+                b = Who(pron.group(0))
+                a = next((Who(x.group(0)) for x in reversed(ppl) if x.end() <= m.start()), None) or (Who(default) if default else None)
+                if a is None:
+                    a = _opp(b)
+            else:
+                near = next((Who(x.group(0)) for x in ppl if x.start() >= m.end()), None) or next((Who(x.group(0)) for x in reversed(ppl) if x.end() <= m.start()), None)
+                if near is not None:
+                    b = near; a = _opp(b)
+                else:
+                    a = Who(default) if default else Who("he"); b = _opp(a) if two else None
+        else:
+            a, b = _act_who(c, m)
+            if a is None:                       # nobody named: the act's own default
+                a = Who(default); b = _opp(a) if two else None
+            elif two and b is None:
+                b = _opp(a)
+        s = tpl.replace("{A}", a.s[:1].upper() + a.s[1:]).replace("{ap}", a.p).replace("{ao}", a.o)
+        s = s.replace("{a}", a.s)
+        s = s.replace("{B}", (b.s[:1].upper() + b.s[1:]) if b else "").replace("{bp}", b.p if b else "").replace("{bo}", b.o if b else "")
+        s = s.replace("{b}", (b.s if b else "")).replace("{Bo}", (b.o if b else ""))
+        s = s[:1].upper() + s[1:]
+        out.append((key, s.strip(), lab))
+    return out[:2]
+
+
 # ------------------------------------------------------------------ framing
 _WORN_AFTER = r"(?!\s+(?:\w+\s+){0,4}?(?:suit|bodysuit|jumpsuit|swimsuit|catsuit|wetsuit|armou?r|costume|dress|gown|coat|skirt|robe|mirror|tattoos?|leggings|workout|massage|scan)\b)"
 FRAMES = [
@@ -341,8 +454,8 @@ FRAMES = [
     ("close", re.compile(r"\b(?:close[- ]?up|head and shoulders|tight shot)\b|\bcrop\w*\b[^.]{0,30}\bface\b|\bjust (?:his|her|their|the) (?:face|head)\b(?! (?:should|is|must|to)\b)", re.I), "close-up"),
     ("wide", re.compile(r"\bzoom(?:ed|ing)?(?: it| her| him| this)? out\b|\b(?:pull|move|step)(?: the camera)? back\b|\bfurther (?:back|away)\b|\bwide(?:r)?[- ](?:shot|angle|view)\b", re.I), "seen from further back"),
     ("near", re.compile(r"\bzoom(?:ed|ing)?(?: it| her| him| this)? in\b|\b(?:move|bring) the camera closer\b|\bcloser (?:shot|view)\b", re.I), "seen from closer"),
-    ("top", re.compile(r"\b(?:top[- ]down|bird'?s?[- ]eye|overhead)\b|\b(?:shot|view|photo|picture|seen|camera) from above\b", re.I), "seen from above"),
-    ("low", re.compile(r"\b(?:low[- ]angle|worm'?s?[- ]eye)\b|\b(?:shot|view|photo|picture|seen|camera) from below\b", re.I), "seen from below"),
+    ("top", re.compile(r"\b(?:top[- ]down|bird'?s?[- ]eye|overhead)\b|\b(?:shot|view|photo|picture|seen|camera) from above\b|\b(?:pov|point of view) (?:from |looking )?(?:above|down)\b|\bhigh[- ]angle\b|\bfrom above\b", re.I), "seen from above"),
+    ("low", re.compile(r"\b(?:low[- ]angle|worm'?s?[- ]eye)\b|\b(?:shot|view|photo|picture|seen|camera) from below\b|\b(?:pov|point of view) (?:from |looking )?(?:below|underneath)\b|\blow[- ]angle\b|\bfrom below\b", re.I), "seen from below"),
 ]
 _FRESH = re.compile(r"^\s*(?:the )?same (?:person|woman|man|girl|boy|guy|lady|couple|dog|cat)\b(?! (?:but|with|same))|\b(?:create|generate|make|take)(?: me)? (?:a |an )?(?:completely |brand |whole )?new (?:image|photo|picture|shot|scene)\b", re.I)
 
@@ -351,21 +464,40 @@ _PLACES = (r"park|beach|street|road|city|town|village|forest|woods?|jungle|deser
            r"kitchen|bedroom|bathroom|living room|lounge|dining room|hallway|office|classroom|school|library|hospital|gym|studio|stage|club|nightclub|bar|pub|"
            r"restaurant|café|cafe|coffee shop|shop|store|supermarket|mall|market|hotel|lobby|airport|station|train|bus|plane|car|taxi|boat|yacht|ship|church|castle|museum|"
            r"theatre|theater|cinema|stadium|court|playground|rooftop|balcony|bridge|tunnel|alley|subway|space|moon|mars|snow|party|wedding|concert|festival")
-_PLACE = re.compile(r"\b(?P<w>(?:in|at|on|inside|outside|by|near|under)\s+(?:an?|the|her|his|their|some)?\s*(?:[\w-]+\s+){0,3}?(?:" + _PLACES + r"))\b(?!\s+(?:of|from|in)\s+<?picture|\s+(?:seat|chair|bench|lamp|table|counter|stool|bag|shoes|hat))", re.I)
+_PLACE = re.compile(r"\b(?P<w>(?:in|at|on|inside|outside|by|near|under)\s+(?:an?|the|her|his|their|some)?\s*(?:[\w-]+\s+){0,3}?(?:" + _PLACES + r"))\b(?!\s+(?:of|from|in)\s+<?picture|\s+(?:seat|chair|bench|lamp|table|counter|stool|bag|shoes|hat))(?!\s+(?:\w+\s+){0,2}(?:outfits?|clothes|clothing|costume|uniform|dress|suit|top|skirt|jeans|trousers|leggings?|bikini|lingerie|pants|shirt|jacket|coat|boots|heels)\b)", re.I)
+_SURFACE = [  # what the body rests on or leans against: (pattern, phrase, preposition)
+    (r"bed|mattress", "the bed", "on"), (r"floor", "the floor", "on"), (r"ground", "the ground", "on"),
+    (r"rug|carpet", "the rug", "on"), (r"grass|lawn", "the grass", "on"), (r"sand", "the sand", "on"),
+    (r"sofa|couch|settee", "the sofa", "on"), (r"armchair", "the armchair", "on"), (r"chair", "the chair", "on"),
+    (r"stool", "the stool", "on"), (r"bench", "the bench", "on"), (r"counter(?:top)?|kitchen island", "the counter", "on"),
+    (r"desk", "the desk", "on"), (r"wall", "the wall", "against"), (r"door", "the door", "against"),
+    (r"(?:driver'?s |car |passenger )?seat", "the seat", "in"), (r"windowsill", "the windowsill", "on"),
+]
+_SURFACE = [(re.compile(rx, re.I), w, p) for rx, w, p in _SURFACE]
+
+
+def _surface(t):
+    """('the bed', 'on') for the surface a clause puts the body on, else None."""
+    for rx, w, p in _SURFACE:
+        if rx.search(t or ""):
+            return (w, p)
+    return None
+
+
 _LIGHT = re.compile(r"\b(?:sunset|sunrise|golden hour|blue hour|dawn|dusk|night(?:time)?|midnight|evening|(?:early |late )?(?:morning|afternoon|mid-?day|noon)|day ?time|candle ?light|neon|sunny|cloudy|overcast|rain(?:y|ing)?|snow(?:y|ing)?|fog(?:gy)?|storm(?:y)?|relight|lighting|brighter|darker|spotlight|backlit)\b"
                     r"(?!\s*(?:gown|dress|wear|stand|club|suit))", re.I)
 _BG = re.compile(r"\b(?:background|backdrop|scenery|surroundings|environment|setting|location)\b", re.I)
 
 # ------------------------------------------------------------------ clothes, looks
 _GARMENT = (r"dress|shirt|t-?shirt|blouse|top|jacket|coat|hoodie|sweater|jumper|cardigan|jeans|trousers|pants|shorts|skirt|leggings|suit|tuxedo|uniform|gown|robe|overalls|"
-            r"tracksuit|kimono|sari|costume|outfit|clothes|clothing|swimsuit|bikini|pyjamas|pajamas|vest|raincoat|jersey|apron|armou?r")
+            r"tracksuit|kimono|sari|costume|outfit|clothes|clothing|swimsuit|bikini|pyjamas|pajamas|vest|raincoat|jersey|apron|armou?r|panties|knickers|thong|underwear|boxers|briefs")
 _ONEPIECE = r"bodysuit|jumpsuit|catsuit|wetsuit|onesie|spacesuit|overalls|racing suit|gown|full[- ]body \w*\s*suit"
 _ADDED = r"hat|cap|beanie|crown|tiara|helmet|headphones|glasses|sunglasses|goggles|earrings?|necklace|chain|scarf|tie|watch|bracelet|ring|belt|gloves?|bag|handbag|backpack|shoes|boots|trainers|sneakers|heels|sandals|socks|mask"
 _WEAR = re.compile(r"\b(?:wear(?:s|ing)?|dressed in|dress (?:her|him|them) in|in)\s+(?P<x>(?:an?|the|some|her|his|matching)?\s*(?:(?!wearing\b|dressed\b|in\b|and\b|full\b|with\b|holding\b)[\w-]+\s+){0,6}?(?:" + _ONEPIECE + "|" + _GARMENT + "|" + _ADDED
                    + r")(?:(?:\s+(?:and|with)|,)\s+(?:an?\s+|the\s+|some\s+)?(?:(?!holding\b|carrying\b|sitting\b|standing\b|looking\b|and\b|with\b)[\w-]+\s+){0,3}?(?:" + _GARMENT + "|" + _ADDED + r"))*)\b", re.I)
-_CHANGE_CLOTHES = re.compile(r"\b(?:change|swap|replace|switch)\s+(?:only\s+)?(?:her|his|their|the)\s+(?:[\w-]+\s+){0,3}?(?:" + _GARMENT + r")\s+(?:to|for|with|into)\s+(?P<x>[^.,;]+)", re.I)
+_CHANGE_CLOTHES = re.compile(r"\b(?:change|swap|replace|switch)\s+(?:only\s+)?(?:her|his|their|the)\s+(?:[\w-]+\s+){0,3}?(?:" + _GARMENT + r")(?:\s+set)?\s+(?:to|for|with|into)\s+(?P<x>[^.,;]+)", re.I)
 # which half of the body a garment is worn on: "put her in black shorts" leaves her top alone, "put her in a top" leaves the bottoms
-_LOWER = r"shorts|skirt|jeans|trousers|pants|leggings|bottoms"
+_LOWER = r"shorts|skirt|jeans|trousers|pants|leggings|bottoms|panties|knickers|thong|underwear|boxers|briefs"
 _UPPER = r"t-?shirts?|shirt|blouse|jumper|sweater|vest|jersey|(?<!on )top(?!\s+(?:of|left|right|half|corner|button|hat|shelf)\b)"
 _OVER = r"jacket|coat|raincoat|hoodie|cardigan"
 _WHOLE = r"dress|suit|tuxedo|uniform|robe|tracksuit|kimono|sari|costume|outfit|clothes|clothing|swimsuit|bikini|pyjamas|pajamas|apron|armou?r|dungarees"   # every _GARMENT word is in one of these four
@@ -392,7 +524,58 @@ def garment_half(text):
 
 _HAIR = re.compile(r"\b(?:hair\w*|bald|ponytail|braids?|plaits?|bun|fringe|bangs|blonde?|brunette|ginger|beard|moustache|mustache|shaved|clean[- ]shaven)\b", re.I)
 _EXPR = re.compile(r"\b(?:smil\w*|laugh\w*|grin\w*|frown\w*|cry(?:ing)?|angry|sad|happy|surprised|shocked|scared|wink\w*|pout\w*|serious|expression|eyes? (?:closed|shut|open)|mouth (?:open|closed)|tongue|yawn\w*|scream\w*|shout\w*)\b", re.I)
-_BODY = re.compile(r"\b(?:taller|shorter|slim(?:mer)?|thin(?:ner)?|skinny|muscular|muscles|abs|curv(?:y|ier)|thick(?:er)?|fat(?:ter)?|bigger|smaller|wider|chubby|plus[- ]size|pregnant|body (?:shape|type|figure)|older|younger|aged?)\b", re.I)
+_BODY = re.compile(r"\b(?:taller|shorter|slim(?:mer)?|thin(?:ner)?|skinny|muscular|muscles|abs|curv(?:y|ier)|thick(?:er)?|fat(?:ter)?|bigger|smaller|wider|chubby|plus[- ]size|pregnant|body (?:shape|type|figure)|older|younger|aged?|boobs?|tits?|titties|breasts?|ass|butt|bum|bottom|hips?|thighs?|waist(?![- ]up)|belly|stomach|pussy|anus|areola\w*|nipples?|penis|cock|dick)\b", re.I)
+_BODY_SHAPE = re.compile(r"\b(?:taller|shorter|slim(?:mer)?|thin(?:ner)?|skinny|muscular|muscles|abs|curv(?:y|ier)|thick(?:er)?|fat(?:ter)?|bigger|smaller|wider|chubby|plus[- ]size|pregnant|body (?:shape|type|figure)|older|younger|aged?)\b", re.I)
+_UNDER = re.compile(r"\b(?:bra|bras|panties|knickers|thong|thongs|underwear|boxers|briefs|g-string|lingerie|stockings|hold-ups|tights)\b", re.I)
+_NUDE = re.compile(r"\b(?:nude|naked|in the nude)\b", re.I)
+_TOPLESS = re.compile(r"\btopless\b", re.I)
+_BOTTOMLESS = re.compile(r"\b(?:bottomless|no bottoms)\b", re.I)
+_SIZE_PART = re.compile(r"\b(?P<p>breasts?|boobs?|tits?|chest|ass|butt|bum|bottom|hips?|thighs?|waist|belly|stomach|penis|cock|dick)\b(?:\s+\w+){0,3}?\s+(?P<d>bigger|larger|huge|huger|big|fuller|rounder|thicker|wider|smaller|tiny|flatter|slimmer|narrower|longer|sagg\w*)\b|\b(?P<d2>bigger|larger|huge|huger|big|fuller|rounder|thicker|wider|smaller|tiny|flatter|slimmer|narrower|longer|sagg\w*)\s+(?:\w+\s+){0,2}?(?P<p2>breasts?|boobs?|tits?|chest|ass|butt|bum|bottom|hips?|thighs?|waist|belly|stomach|penis|cock|dick)\b", re.I)
+_SIZE_SAY = {
+    "breast": "{p} breasts are fuller and heavier, filling the top, still in proportion to {p} frame",
+    "boob": "{p} breasts are fuller and heavier, filling the top, still in proportion to {p} frame",
+    "tit": "{p} breasts are fuller and heavier, filling the top, still in proportion to {p} frame",
+    "chest": "{p} chest is fuller and stronger, in proportion to {p} frame",
+    "ass": "{p} bottom and hips are rounder and fuller, pushing the outfit out",
+    "butt": "{p} bottom and hips are rounder and fuller, pushing the outfit out",
+    "bum": "{p} bottom and hips are rounder and fuller, pushing the outfit out",
+    "bottom": "{p} bottom and hips are rounder and fuller, pushing the outfit out",
+    "hip": "{p} bottom and hips are rounder and fuller, pushing the outfit out",
+    "thigh": "{p} thighs are fuller and softer",
+    "waist": "{p} waist is narrower, with a straighter line between ribs and hips",
+    "belly": "{p} belly is flatter and toned",
+    "stomach": "{p} stomach is flatter and toned",
+    "penis": "{p} penis is longer and thicker",
+    "cock": "{p} penis is longer and thicker",
+    "dick": "{p} penis is longer and thicker",
+}
+
+
+def body_sent(text, who):
+    """One sentence for a body-part size change, or ''."""
+    m = _SIZE_PART.search(text or "")
+    if not m:
+        return ""
+    p = (m.group("p") or m.group("p2") or "").lower()
+    d = (m.group("d") or m.group("d2") or "").lower()
+    small = d in ("smaller", "tiny", "flatter", "slimmer", "narrower")
+    base = p.rstrip("s")
+    if base == "waist":
+        s = "{p} waist is narrower, with a straighter line between ribs and hips" if not small else "{p} waist is curvier, softly fuller"
+    elif base in ("belly", "stomach"):
+        s = "{p} belly is flatter and toned" if small else "{p} belly is softly rounded"
+    else:
+        s = _SIZE_SAY[base]
+    if small and base not in ("waist", "belly", "stomach"):
+        if base in ("breast", "boob", "tit", "chest"):
+            s = "{p} breasts are smaller and lighter, in proportion to {p} frame"
+        elif base in ("ass", "butt", "bum", "bottom", "hip"):
+            s = "{p} bottom and hips are a little smaller and flatter"
+        elif base == "thigh":
+            s = "{p} thighs are slimmer and softer"
+        elif base in ("penis", "cock", "dick"):
+            s = "{p} penis is a little smaller"
+    return who.f(s)
 _LOOKPART = re.compile(r"\b(?:face|eyes?|eyebrows?|lips?|lipstick|make-?up|nose|skin|freckles|tattoos?|teeth|nails?)\b", re.I)
 
 
@@ -401,7 +584,8 @@ def read(text, n_images=0, mode="edit"):
     clean = tidy(text, n_images, split=mode != "video", new=mode in ("t2i", "ref") and not n_images)
     r = {"clean": clean, "mode": mode, "removed": [], "actions": [], "pose": [], "facing": None, "dir": "", "hands": [], "frame": None, "fresh": False,
          "place": "", "light": False, "wear": "", "wear_kind": "", "reveals": "", "hair": False, "expr": False, "body": False, "bg": False, "lookpart": False, "one_item": False, "half": "", "piece": "", "half_open": False, "brought": False, "named": False, "named_add": False, "named_place": False,
-         "words": len(clean.split()), "labels": [], "other": False}
+         "words": len(clean.split()), "labels": [], "other": False,
+         "acts": [], "act_angle": "", "act_pose_ok": True, "surface": None, "bare": False, "bare_kind": "", "body_note": "", "body_shape": False}
     masked, _ = _mask(clean)
     who = r["who"] = Who(masked)
     r["plural"] = bool(_PLURAL.search(re.sub(r"\b(?:their|them|they)\b", " ", masked, flags=re.I)) or
@@ -425,8 +609,18 @@ def read(text, n_images=0, mode="edit"):
         if mode == "edit" and _BG.search(c) and re.search(r"\b(?:change|replace|swap|make|new|different|put|set)\b", c, re.I):
             r["bg"] = True
         r["hair"] |= bool(_HAIR.search(c))
+        kind = ""
+        if _NUDE.search(c) or (_TOPLESS.search(c) and _BOTTOMLESS.search(c)):
+            kind = "nude"
+        elif _BOTTOMLESS.search(c):
+            kind = "bottomless"
+        elif _TOPLESS.search(c):
+            kind = "topless"
+        if kind and (kind == "nude" or r["bare_kind"] in ("", kind) or (r["bare_kind"] == "topless" and kind == "bottomless")):
+            r["bare"], r["bare_kind"] = True, kind
         r["expr"] |= bool(_EXPR.search(c))
         r["body"] |= bool(_BODY.search(c))
+        r["body_shape"] |= bool(_BODY_SHAPE.search(c))
         r["lookpart"] |= bool(_LOOKPART.search(c)) and not any(rx.search(c) for k, rx, *_x in ACTIONS if k in ("drink", "eat", "kiss", "makeup", "smoke", "text"))
         r["light"] |= bool(_LIGHT.search(c))
         # anything your words mention is never in the "keep" list, even in a sentence this can't work out
@@ -434,6 +628,15 @@ def read(text, n_images=0, mode="edit"):
         r["named_add"] |= bool(re.search(r"\b(?:" + _ADDED + r")\b", c, re.I))
         r["named_place"] |= bool(mode == "edit" and _PLACE.search(c))
         part = _asked(c, mode)
+        acts = find_acts(c, masked, mode)
+        r["acts"] += acts
+        pose_ok = not acts or any(k in ("blowjob", "handjob", "titfuck", "cunnilingus", "solo", "toy") for k, *_x in acts)
+        r["act_pose_ok"] = pose_ok
+        if acts and not r["act_angle"]:
+            for rx, phrase in _ANGLES:
+                if rx.search(c):
+                    r["act_angle"] = phrase
+                    break
         w = _CHANGE_CLOTHES.search(c) or (_WEAR.search(part) if part else None) or (_WEAR.search(c) if re.search(r"\b(?:dress|put) (?:her|him|them) in\b|\bis wearing\b", c, re.I) else None)
         if w and not re.search(r"<picture [2-9]>", c, re.I) and not r["wear"]:
             x = w.group("x").strip()
@@ -442,31 +645,44 @@ def read(text, n_images=0, mode="edit"):
             else:
                 r["wear"] = x
                 r["one_item"] = bool(_CHANGE_CLOTHES.search(c)) and not re.search(r"\b(?:outfit|clothes|clothing|costume)\b", c, re.I)
-                r["wear_kind"] = "one" if re.search(r"\b(?:" + _ONEPIECE + r")\b", x + " " + c[w.end():w.end() + 12], re.I) else ("add" if not re.search(r"\b(?:" + _GARMENT + r")\b", x, re.I) else "clothes")
-        if not part:
+                one_rx = re.search(r"\b(?:" + _ONEPIECE + r")\b", x + " " + c[w.end():w.end() + 12], re.I)
+                if _CHANGE_CLOTHES.search(c):
+                    r["wear_kind"] = "one" if one_rx else "clothes"
+                else:
+                    r["wear_kind"] = "one" if one_rx else ("add" if not re.search(r"\b(?:" + _GARMENT + r")\b", x, re.I) else "clothes")
+        if not part and not acts:
             if not (w or _HAIR.search(c) or _EXPR.search(c) or _LIGHT.search(c) or _BODY.search(c)):
                 r["other"] = True
             continue
         p = _PLACE.search(part)
         if p and not r["place"] and not (mode == "edit" and re.search(r"<picture \d>", part[p.start():], re.I)):
             r["place"] = re.sub(r"\s+", " ", p.group("w")).strip()
-        r["actions"] += find_actions(part, masked, mode)
+        r["actions"] += find_actions(part, c, mode)
         if _ANIMAL.search(part) and not _ANY_PERSON.search(c):
             continue
-        hm = _HAND_ON.search(part)
+        par = part or c
+        s = _surface(par)
+        if s and not r["surface"] and (r["pose"] or acts or r["actions"] or _ANY_PERSON.search(c)):
+            r["surface"] = s
+        hm = _HAND_ON.search(par)
         if hm:
             r["hands"].append(_HAND_TEXT[re.sub(r"s$", "", hm.group("w").lower()) if hm.group("w").lower() != "s" else "side"])
         for k, rx, t, lab in _HAND_POSE:
-            if rx.search(part):
+            if rx.search(par):
                 r["hands"].append(t)
                 r["labels"].append(lab)
-        bare = _HAND_ON.sub(" ", part)
+        bare = _HAND_ON.sub(" ", par)
         for k, rx, t, lab in POSES:
-            if not r["pose"] and rx.search(bare):
+            acts_conflicting = acts and not r["act_pose_ok"]
+            if acts_conflicting or not rx.search(bare):
+                continue
+            if not r["pose"]:
                 r["pose"].append((k, t, lab))
+            elif len(r["pose"]) < 2 and (k in _POSE_NEW) != (r["pose"][0][0] in _POSE_NEW):
+                r["pose"].append((k, t, lab))   # "kneeling and spreading her cheeks": the specific pose plus the broad one
         for k, rx, t, lab in FACING:
-            if not r["facing"] and rx.search(part):
-                d = re.search(r"\b(left|right)\b", part, re.I) if k == "side" else None
+            if not r["facing"] and not acts and rx.search(par):
+                d = re.search(r"\b(left|right)\b", par, re.I) if k == "side" else None
                 r["facing"] = (k, t, lab)
                 r["dir"] = ", facing the %s of the picture" % d.group(1).lower() if d else ""
     if mode == "edit" and r["wear_kind"] == "clothes" and not (r["one_item"] or r["removed"] or r["fresh"]):
@@ -485,6 +701,12 @@ def read(text, n_images=0, mode="edit"):
         r["reveals"], r["wear"] = r["wear"], ""       # "remove his hoodie. He is wearing a white t-shirt": that is what appears
     if r["removed"] and r["reveals"] and r["reveals"].lower() in " ".join(r["removed"]).lower():
         r["reveals"] = ""
+    if r["surface"] and r["acts"]:
+        # the act sentence should name the stated surface, not the template's default one
+        w = r["surface"][0]
+        r["acts"] = [(k, re.sub(r"the (?:seat or )?(?:bed|floor|ground|seat|surface)", lambda _m: w, s), lab)
+                     for k, s, lab in r["acts"]]
+    r["body_note"] = body_sent(masked, who)
     _labels(r)
     return r
 
@@ -502,6 +724,11 @@ def _labels(r):
     L = []
     L += ["remove " + x for x in r["removed"] if x]
     L += [a[4] for a in r["actions"]]
+    L += [x[2] for x in r["acts"]]
+    if r["act_angle"]:
+        L.append("new angle: " + r["act_angle"])
+    if r["surface"]:
+        L.append("%s %s" % (r["surface"][1], r["surface"][0]))
     L += [r["who"].f(p[2])[:1].lower() + r["who"].f(p[2])[1:] for p in r["pose"]]
     if r["facing"]:
         L.append(r["facing"][2])
@@ -532,9 +759,16 @@ def _labels(r):
     r["labels"] = out
 
 
+def _worn_gone(r):
+    """A removal whose target is something worn (garment or underwear): the keep line must drop 'clothes'."""
+    g = re.compile(r"\b(?:" + _GARMENT + r")\b", re.I)
+    return any(g.search(x) or _UNDER.search(x) for x in r["removed"] if x)
+
+
 def structural(r):
     """The words change more than one named thing: the body, the framing or the place."""
     return bool(r["pose"] or r["facing"] or r["hands"] or r["frame"] or r["fresh"] or r["place"] or r["actions"]
+                or r["acts"] or r["bare"] or r["body_note"] or (bool(r["removed"]) and _worn_gone(r))
                 or (r["removed"] and (r["wear"] or r["bg"] or r["expr"] or r["hair"] or r["other"])) or (r["wear"] and (r["bg"] or r["hair"])))
 
 
@@ -546,6 +780,9 @@ def _pose_line(r, edit):
     new_view = r["frame"] or r["fresh"]
     if base and (edit or base[0] in ("toes", "bend", "jump", "kneel1")):
         t = base[1]
+        if r["surface"]:
+            w, p = r["surface"]
+            t = t.replace("the seat or ground", w).replace("the ground", w).replace("the seat", w).replace("the surface", w)
         on = re.search(r"\b(?:sitting|sits?|seated|lying|lies|lay|kneeling|kneels?)\s+(?:(?:her|him|them)\s+)?(?:down\s+|cross[- ]?legged\s+)?(?:on|in)\s+((?:the|an?|her|his|their)\s+(?:[\w-]+\s+)?[\w-]+)(?=\s+(?:and|with|in|at|by|next|reading|looking|while|holding|facing|drinking|of|under|near)\b|[,.;!?]|\s*$)", r["clean"], re.I)
         if on and not _PART.match(on.group(1)) and not (r["place"].lower().startswith("in ") and r["place"].lower().endswith(on.group(1).lower())):
             low = re.search(r"\b(?:floor|ground|sand|grass|carpet|rug|beach|snow|mat|blanket|bed)\b", on.group(1), re.I)
@@ -559,6 +796,13 @@ def _pose_line(r, edit):
             t = "{p} feet and hips stay on the same spot and the upper body tips forward from the hips"
         if not (base[0] in ("stand", "walk") and r["facing"] and not new_view):
             bits.append(t)
+    for x in r["pose"][1:2]:
+        if edit or x[0] in ("toes", "bend", "jump", "kneel1"):
+            xt = x[1]
+            if r["surface"]:
+                w, p = r["surface"]
+                xt = xt.replace("the seat or ground", w).replace("the ground", w).replace("the seat", w).replace("the surface", w)
+            bits.append(xt)
     if r["facing"] and (edit or r["facing"][0] == "shoulder"):
         bits.append(r["facing"][1].replace("{dir}", r["dir"]))
     bits += r["hands"][:1] if edit else []
@@ -595,17 +839,54 @@ def _frame_line(r, edit, base):
 def consequences(r, base="<Picture 1>", edit=True):
     """The sentences the words imply, most important first."""
     who, out = r["who"], []
-    if r["words"] > LONG:
+    if r["words"] > LONG and not ((r["acts"] or r["bare"] or r["surface"]) and r["words"] <= ACT_LONG):
         return out
     moved = False
     out.append(_frame_line(r, edit, base))
     out.append(_pose_line(r, edit))
+    if r["surface"] and (r["pose"] or r["acts"]):
+        # solo poses keep the explicit surface sentence; for acts the act sentence names it already
+        if not (r["acts"] and any(r["surface"][0] in s for _k, s, _l in r["acts"])):
+            out.append(who.f("{n} is %s %s." % (r["surface"][1], r["surface"][0])))
+    for a in r["acts"]:
+        out.append(a[1] + ("" if a[1].endswith(".") else "."))
+    if r["acts"]:
+        r["_act_first"] = out[-1]
+    if (r["pose"] or r["bare"]) and not r["acts"] and not r["plural"] and r["who"].s != "they" and edit and not (r["bare_kind"] == "topless" and r["who"].s == "he"):
+        out.append(who.f("{n} still has exactly two arms, two legs, and five fingers on each hand."))
+    if r["acts"] and r["act_angle"]:
+        out.append("The whole thing is " + r["act_angle"] + ".")
+    if r["acts"] and not r["act_angle"]:
+        dflt = next((a3 for k, rx, t, lab, two, pok, a3, dflt2 in ACTS if k == r["acts"][0][0]), "")
+        if dflt:
+            out.append("The whole thing is " + dflt + ".")
+    if r["body_note"]:
+        out.append(r["body_note"] + ("" if r["body_note"].endswith(".") else "."))
+    female = bool(re.search(r"\b(?:she|her|woman|girl|lady|female|wife|girlfriend|sister|daughter)\b", r["clean"], re.I))
+    if r["bare"] and edit and not r["removed"] and not r["wear"] and not r["reveals"]:
+        if r["bare_kind"] == "nude":
+            out.append(who.f("{n} is completely nude: bare skin from the neck down, with no clothes on."))
+            if who.s == "he":
+                out.append(who.f("{p} penis is in view."))
+            elif female:
+                out.append(who.f("{p} genitals are cleanly formed: the two pussy lips, the clitoris and the anus stay separate and readable, with nothing merged or doubled."))
+        elif r["bare_kind"] == "topless":
+            if who.s != "he":
+                out.append(who.f("{p} breasts, nipples and areolas are bare and in view."))
+        elif r["bare_kind"] == "bottomless":
+            if who.s == "he":
+                out.append(who.f("{n} is bare below the waist, {p} penis in view."))
+            else:
+                out.append(who.f("{p} pussy is bare and in view."))
+                out.append(who.f("{p} genitals are cleanly formed: the two pussy lips, the clitoris and the anus stay separate and readable, with nothing merged or doubled."))
+    elif r["bare"] and edit and not r["wear"] and not r["reveals"] and female:
+        out.append(who.f("{p} genitals are cleanly formed: the two pussy lips, the clitoris and the anus stay separate and readable, with nothing merged or doubled."))
     for a in r["actions"]:
         if a[2]:
             out.append(a[2] + ".")
     if not edit or r["brought"] or r["fresh"] or r["plural"]:
         pass
-    elif r["actions"] and not r["pose"] and not r["hands"]:
+    elif r["actions"] and not r["pose"] and not r["hands"] and not r["acts"]:
         arms = max(a[1] for a in r["actions"]) if len(r["actions"]) < 2 else 2
         if arms == 1:
             moved = True
@@ -619,7 +900,7 @@ def consequences(r, base="<Picture 1>", edit=True):
                          "{p} whole body moves into this position together, and the background shows where it was before."))
     if edit:
         garm = re.compile(r"\b(?:" + _GARMENT + "|" + _ADDED + r")\b", re.I)
-        gone = [x for x in r["removed"] if x and not garm.search(x)]
+        gone = [x for x in r["removed"] if x and not (garm.search(x) and not _UNDER.search(x))]
         if [x for x in gone if re.search(r"\bhair\b", x, re.I)]:
             gone = [x for x in gone if not re.search(r"\bhair\b", x, re.I)]
             out.append(who.f("{p} head is smooth and bald, the skin matching {p} face."))
@@ -665,10 +946,10 @@ def keeps(r, base="<Picture 1>"):
         person = ["who they are" if r["plural"] or r["who"].s == "they" else "who %s is" % r["who"].s]
     if not r["hair"] and not re.search(r"\bhair\b", changed, re.I):
         person.append("hair")
-    if not r["body"]:
+    if not r["body_shape"] and not r["body_note"]:
         person.append("body shape")
-    if not r["wear"] and not r["reveals"] and not r["named"] and not re.search(r"\b(?:" + _GARMENT + r")\b", changed, re.I):
-        person.append("other clothes" if r["named_add"] or re.search(r"\b(?:" + _ADDED + r")\b", changed, re.I) else "clothes")
+    if not r["wear"] and not r["reveals"] and not r["named"] and (not r["bare"] or r["bare_kind"] in ("topless", "bottomless")) and not (re.search(r"\b(?:" + _GARMENT + r")\b", changed, re.I) or _UNDER.search(changed)):
+        person.append("other clothes" if r["bare_kind"] in ("topless", "bottomless") or r["named_add"] or re.search(r"\b(?:" + _ADDED + r")\b", changed, re.I) else "clothes")
     elif r["wear"] and (r["one_item"] or (r["half"] and not r["half_open"]) or r["wear_kind"] == "add"):
         person.append("other clothes")
     scene = []
@@ -733,7 +1014,7 @@ def borrow(text):
 
 def edit_notes(r, base="<Picture 1>", keep=True):
     """For an edit: consequences + what stays. '' when the words are one simple change (the caller's own line fits)."""
-    if r["words"] > LONG or not (structural(r) or r["wear"] or r["reveals"]):
+    if (r["words"] > LONG and not ((r["acts"] or r["bare"] or r["surface"]) and r["words"] <= ACT_LONG)) or not (structural(r) or r["wear"] or r["reveals"] or (bool(r["removed"]) and _worn_gone(r))):
         return ""
     c = consequences(r, base, True)
     if not c and not structural(r):
@@ -744,7 +1025,7 @@ def edit_notes(r, base="<Picture 1>", keep=True):
 def short_note(r):
     """Krea 2 Edit follows one plain instruction best: the single most useful consequence, no keep list."""
     spot = r.get("new_place")
-    if r["words"] > 45:                         # a long request says the rest itself
+    if r["words"] > 45 and not (r["acts"] or r["bare"]):         # a long request says the rest itself
         return "The whole background of the photo is replaced by %s." % spot["place"] if spot else ""
     if spot:                                    # the place first: it is the biggest change, and the one that got skipped
         return ("The whole background of the photo is replaced by %s. " % spot["place"] + ("" if spot["thing"] else _short(r))).strip()
@@ -753,6 +1034,8 @@ def short_note(r):
 
 def _short(r):
     c = consequences(r, "the photo", True)
+    if r["acts"]:
+        return r.get("_act_first") or (c[0] if c else "")
     if r.get("new_place"):
         c = [x for x in c if not x.startswith(("The whole background", "Nothing of the old"))]
     if not c or r["fresh"]:

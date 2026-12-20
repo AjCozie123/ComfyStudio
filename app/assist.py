@@ -43,8 +43,9 @@ _ROLE_WORDS = {
         "book", "logo", "sign", "box", "toy", "guitar", "flower", "bouquet",
     ),
     "style": (
-        "style", "aesthetic", "look", "palette", "colour grading", "color grading",
-        "lighting style", "in the style", "same style", "art style", "filter",
+        "in the style of", "art style", "same style", "style reference", "palette",
+        "aesthetic", "look", "colour grading", "color grading", "lighting style",
+        "in the style", "filter",
     ),
     "background": (
         "background", "backdrop", "scenery", "setting", "environment", "scene",
@@ -961,6 +962,8 @@ def classify_intent(prompt: str, roles: list, ref_mode: bool = False) -> str:
     sw = swap_intent(prompt, n)
     if sw:
         return sw
+    if n and PLAIN.has_act(prompt):
+        return "act_edit"
     task = single_task_intent(prompt, n)
     if task:
         return task
@@ -1401,7 +1404,7 @@ def _appendix_for(intent: str, resolved: list, ref_mode: bool, skip_preserve: bo
             parts.append("Keep everything else in %s unchanged." % base)
         return " ".join(parts)
 
-    # generic_multi
+    # generic_multi / act_edit
     parts.append("Use %s as the image to edit." % base)
     for i, role in extras:
         parts.append(_role_line(i, role, appearances))
@@ -1412,10 +1415,10 @@ def _appendix_for(intent: str, resolved: list, ref_mode: bool, skip_preserve: bo
 
 # edits whose meaning is in the words themselves (the others have their own full instruction: swaps, sheets, restore ...)
 PLAIN_EDITS = frozenset({"edit_single", "generic_multi", "remove_object", "background_change", "relight", "recolor", "outpaint",
-                         "subject_into_environment", "accessory_add", "object_insert"})
+                         "subject_into_environment", "accessory_add", "object_insert", "act_edit"})
 
 
-_NEW_PLACE = frozenset({"subject_into_environment", "clothing_transfer", "accessory_add", "object_insert", "generic_multi"})
+_NEW_PLACE = frozenset({"subject_into_environment", "clothing_transfer", "accessory_add", "object_insert", "generic_multi", "act_edit"})
 
 
 def _taken_from(user, i):
@@ -1477,6 +1480,8 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
             said["plural"] = said["plural"] or bool(_people_from(user, n))
     roles_in = normalize_roles(image_roles, n, ref_mode=ref_mode)
     resolved = infer_roles(user, roles_in, ref_mode=ref_mode) if n else []
+    if said and said.get("acts") and n > 1 and not re.search(r"<picture [2-9]>", user, re.I):
+        resolved = ["base" if i == 0 else "subject" for i in range(len(resolved))]
     camera_mode = (mode or ("ref" if ref_mode else ("edit" if n else "t2i"))).strip().lower()
     if camera_mode in ("image-edit", "image_edit"):
         camera_mode = "edit"
@@ -1522,7 +1527,7 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
         appendix = _norm(_appendix_for(intent, resolved, ref_mode=ref_mode, skip_preserve=skip, layout=layout,
                                        appearances=appearances, prompt=user, family=family))
         part = PLAIN.borrow(user) if said and n > 1 and not ref_mode and intent in ("generic_multi", "style_transfer", "object_insert",
-                                                                             "accessory_add", "subject_swap", "relight", "subject_into_environment") else None
+                                                                              "accessory_add", "subject_swap", "relight", "subject_into_environment", "act_edit") else None
         if part:                         # only the hair / makeup / pose / light comes from the other picture, not the person
             intent, appendix = "part_transfer", part[2]
             resolved = [("%s reference" % part[0]) if i + 1 == part[1] else x for i, x in enumerate(resolved)]
@@ -1530,7 +1535,7 @@ def build_assist_prompt(user_prompt: str, image_roles=None, n_images: int = 0,
         # the words change the pose, the framing, the place or several things at once: "keep the rest unchanged" would
         # argue with them, so the notes say what follows from the words and keep only what they don't touch
         if said and intent in PLAIN_EDITS and not ref_mode:
-            multi = n > 1 and intent not in ("edit_single", "outpaint", "remove_object", "background_change", "relight", "recolor")
+            multi = n > 1 and intent not in ("edit_single", "outpaint", "remove_object", "background_change", "relight", "recolor", "act_edit")
             own = intent in ("background_change", "relight", "recolor", "outpaint")       # their own line says more
             if own and not ((said["expr"] or said["hair"] or said["body"]) and intent in ("outpaint", "relight")) and not (said["actions"] or said["pose"] or said["facing"] or said["wear"] or (said["frame"] and not (intent == "outpaint" and said["frame"] == "wide")) or said["removed"]):
                 notes = ""
